@@ -35,10 +35,39 @@ export function projectFor(sess: Session, d: DemoData): DemoData {
 
   if (sess.role === "administrador") return base;
 
+  // colaboradora administrativa: despesas, fornecedores e classificação (sem moradores, quotas, pagamentos ou visitas)
+  if (sess.role === "assistente") {
+    return {
+      ...base,
+      apartments: none(),
+      residents: none(),
+      quotas: none(),
+      payments: none(),
+      charges: none(),
+      occupancies: none(),
+      expenses: can(sess.role, "expenses.view") ? d.expenses : none(),
+      expenseClasses: can(sess.role, "expenses.view") ? d.expenseClasses : none(),
+      suppliers: can(sess.role, "expenses.view") ? d.suppliers : none(),
+      circulars: d.circulars.filter((c) => c.status === "publicada"),
+      notices: d.notices.filter((n) => n.status === "publicado"),
+      documents: d.documents.filter((x) => x.visibility !== "administracao"),
+      visits: none(),
+      visitChecks: none(),
+      accessLogs: none(),
+      occurrences: none(),
+      elevators: none(),
+      opsTasks: none(),
+      halls: none(),
+      reservations: none(),
+      moveOuts: none(),
+    };
+  }
+
   if (sess.role === "gestor" || sess.role === "financeiro") {
     return {
       ...base,
       expenses: can(sess.role, "expenses.view") ? d.expenses : none(),
+      expenseClasses: can(sess.role, "expenses.view") ? d.expenseClasses : none(),
       visits: can(sess.role, "visits.view_all") ? d.visits : none(),
       visitChecks: can(sess.role, "visits.view_all") ? d.visitChecks : none(),
       accessLogs: can(sess.role, "visits.view_all") ? d.accessLogs : none(),
@@ -56,6 +85,7 @@ export function projectFor(sess: Session, d: DemoData): DemoData {
       payments: none(),
       charges: none(),
       expenses: none(),
+      expenseClasses: none(),
       suppliers: none(),
       occupancies: none(),
       circulars: none(),
@@ -82,6 +112,7 @@ export function projectFor(sess: Session, d: DemoData): DemoData {
     charges: d.charges.filter((c) => ownApt(c.apartmentId) && c.status !== "proposto"),
     occupancies: d.occupancies.filter((o) => o.residentId === sess.residentId),
     expenses: none(),
+    expenseClasses: none(),
     suppliers: none(),
     circulars: d.circulars.filter((c) => c.status === "publicada"),
     notices: d.notices.filter((n) => n.status === "publicado"),

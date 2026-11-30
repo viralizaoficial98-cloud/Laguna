@@ -44,6 +44,10 @@ import {
   ShieldCheck,
   BellRing,
   Gauge,
+  Table2,
+  Tags,
+  IdCard,
+  Sheet,
   type LucideIcon,
 } from "lucide-react";
 import type { Role } from "@/types";
@@ -63,11 +67,15 @@ export interface AppNavGroup {
   items: AppNavItem[];
 }
 
-const ALL: Role[] = ["administrador", "gestor", "financeiro", "morador", "porteiro"];
+const ALL: Role[] = ["administrador", "gestor", "financeiro", "morador", "porteiro", "assistente"];
 const ADM: Role[] = ["administrador"];
 const OPS: Role[] = ["administrador", "gestor"];
 const FIN: Role[] = ["administrador", "financeiro"];
 const STAFF: Role[] = ["administrador", "gestor", "financeiro"];
+/** Despesas e mapas: inclui a colaboradora administrativa (assistente). */
+const EXP: Role[] = ["administrador", "financeiro", "assistente"];
+/** Gestão de Pessoal (permissões staff.* / payroll.* verificadas no servidor). */
+const HR: Role[] = ["administrador", "assistente"];
 
 export const appNavigation: AppNavGroup[] = [
   {
@@ -115,10 +123,18 @@ export const appNavigation: AppNavGroup[] = [
       { href: "/painel/conta-corrente", label: "Conta corrente", icon: ClipboardList, roles: FIN },
       { href: "/painel/pagamento-presencial", label: "Registar pagamento presencial", icon: HandCoins, roles: FIN },
       { href: "/painel/receitas", label: "Receitas", icon: PiggyBank, roles: FIN },
-      { href: "/painel/despesas", label: "Despesas", icon: Coins, roles: FIN },
-      { href: "/painel/fornecedores", label: "Fornecedores", icon: Truck, roles: FIN },
+      { href: "/painel/despesas", label: "Despesas", icon: Coins, roles: EXP },
+      { href: "/painel/despesas/mapas", label: "Mapas de despesas", icon: Table2, roles: EXP },
+      { href: "/painel/fornecedores", label: "Fornecedores", icon: Truck, roles: EXP },
       { href: "/painel/orcamento", label: "Orçamento e execução", icon: Landmark, roles: FIN },
       { href: "/painel/reservas", label: "Reservas de salões", icon: PartyPopper, roles: STAFF },
+    ],
+  },
+  {
+    label: "Gestão de Pessoal",
+    items: [
+      { href: "/painel/pessoal/trabalhadores", label: "Trabalhadores", icon: IdCard, roles: HR },
+      { href: "/painel/pessoal/folhas", label: "Folhas salariais", icon: Sheet, roles: HR },
     ],
   },
   {
@@ -200,9 +216,18 @@ export const gestorNavigation: AppNavGroup[] = [
       { href: "/painel/conta-corrente", label: "Contas correntes", icon: ClipboardList, roles: G },
       { href: "/painel/receitas", label: "Receitas", icon: PiggyBank, roles: G },
       { href: "/painel/despesas", label: "Despesas", icon: Coins, roles: G },
+      { href: "/painel/despesas/mapas", label: "Mapas mensal e trimestral", icon: Table2, roles: G },
+      { href: "/painel/despesas/familias", label: "Famílias de despesa", icon: Tags, roles: G },
       { href: "/painel/fornecedores", label: "Fornecedores", icon: Truck, roles: G },
       { href: "/painel/orcamento", label: "Orçamento e execução", icon: Landmark, roles: G },
       { href: "/painel/relatorios", label: "Relatórios financeiros", icon: FileText, roles: G },
+    ],
+  },
+  {
+    label: "Gestão de Pessoal",
+    items: [
+      { href: "/painel/pessoal/trabalhadores", label: "Trabalhadores", icon: IdCard, roles: G },
+      { href: "/painel/pessoal/folhas", label: "Folhas salariais", icon: Sheet, roles: G },
     ],
   },
   {
@@ -259,6 +284,7 @@ const ROUTE_PERMISSIONS: { prefix: string; permission: Permission }[] = [
   { prefix: "/painel/declaracoes/pendentes", permission: "declarations.manage" },
   { prefix: "/painel/declaracoes/assinados", permission: "declarations.manage" },
   { prefix: "/painel/executivo", permission: "executive.view" },
+  { prefix: "/painel/despesas/familias", permission: "expenses.view" },
 ];
 /** Rotas disponíveis para todos os perfis autenticados. */
 const ROUTE_ANY = ["/painel/notificacoes"];

@@ -9,6 +9,7 @@ const id = z.string().min(1).max(120);
 const text = (max = 2000) => z.string().max(max);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida (AAAA-MM-DD).");
 const money = z.number().finite().positive().max(1_000_000_000);
+const competence = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Competência inválida (AAAA-MM).");
 const file = z.object({ name: text(255), type: text(100), size: z.number().int().nonnegative().max(10 * 1024 * 1024), fileId: id.optional() }).passthrough();
 const method = z.enum(["transferencia", "multicaixa", "deposito", "numerario"]);
 const guests = z.array(z.object({ id, name: text(160).min(1), phone: text(40).optional() })).max(500);
@@ -24,7 +25,32 @@ const SCHEMAS: Partial<Record<string, z.ZodType>> = {
   registerPayment: z.tuple([
     z.object({ quotaId: id, amount: money, method, reference: text(120).optional(), paidAt: z.string().max(40).min(10), note: text().optional(), proof: file.optional(), validate: z.boolean().optional(), clientKey: text(80).optional() }).passthrough(),
   ]),
-  addExpense: z.tuple([z.object({ date: isoDate, category: text(40), description: text(255).min(1), amount: money, vat: z.number().finite().min(0).max(1_000_000_000).optional(), withholding: z.number().finite().min(0).max(1_000_000_000).optional() }).passthrough()]),
+  addExpense: z.tuple([
+    z
+      .object({
+        date: isoDate,
+        category: text(40),
+        description: text(255).min(1),
+        amount: money,
+        vat: z.number().finite().min(0).max(1_000_000_000).optional(),
+        withholding: z.number().finite().min(0).max(1_000_000_000).optional(),
+        netAmount: money.optional(),
+        competence: competence.optional(),
+        invoiceDate: isoDate.optional(),
+        paymentDate: isoDate.optional(),
+        supplierKind: z.enum(["habitual", "ocasional"]).optional(),
+        supplierName: text(255).optional(),
+        nif: text(40).optional(),
+        invoiceRef: text(80).optional(),
+        familyId: id.optional(),
+        subfamilyId: id.optional(),
+        status: z.enum(["pendente", "aprovada", "paga"]).optional(),
+      })
+      .passthrough(),
+  ]),
+  confirmExpenseCompetence: z.tuple([z.array(id).min(1).max(500), competence]),
+  saveExpenseClass: z.tuple([z.object({ id: id.optional(), name: text(120).min(1), parentId: id.optional(), legacyCategory: text(40).optional(), position: z.number().int().min(0).max(10_000).optional() })]),
+  setExpenseClassActive: z.tuple([id, z.boolean()]),
   updateExpense: z.union([z.tuple([id, z.object({}).passthrough()]), z.tuple([id, z.object({}).passthrough(), text(500).optional()])]),
   approveExpense: z.tuple([id]),
   payExpense: z.tuple([id, z.object({ date: isoDate, amount: money, method: text(40).optional(), reference: text(120).optional() })]),

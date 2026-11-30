@@ -5,7 +5,7 @@
  */
 
 /** Perfis de acesso: Administrador do Condomínio, Gestor Operacional, Gestor Financeiro, Morador e Portaria. */
-export type Role = "administrador" | "gestor" | "financeiro" | "morador" | "porteiro";
+export type Role = "administrador" | "gestor" | "financeiro" | "morador" | "porteiro" | "assistente";
 
 
 export interface Session {
@@ -577,6 +577,31 @@ export interface Expense {
   history?: { at: string; by: string; text: string }[];
   createdBy?: string;
   voidReason?: string;
+  /**
+   * Mês de competência do mapa (AAAA-MM), independente das datas da factura e do pagamento.
+   * Ausente nos registos anteriores: usa-se o mês de `date` e o registo é indicado como "por rever".
+   */
+  competence?: string;
+  /** Família e subfamília (ExpenseClass) — independentes do tipo de fornecedor. Ausente = por classificar. */
+  familyId?: string;
+  subfamilyId?: string;
+  /** habitual (cadastro) | ocasional ("Outros fornecedores", identificado manualmente). */
+  supplierKind?: "habitual" | "ocasional";
+  /** Folha salarial paga por esta despesa (vínculo gerido pela Gestão de Pessoal). */
+  payrollSheetId?: string;
+}
+
+/** Família (sem `parentId`) ou subfamília de despesa — lista aprovada, completada pela administração. */
+export interface ExpenseClass {
+  id: string;
+  name: string;
+  parentId?: string;
+  /** Categoria antiga usada nos indicadores existentes (apenas famílias). */
+  legacyCategory?: ExpenseCategory;
+  position: number;
+  active: boolean;
+  createdAt: string;
+  createdBy?: string;
 }
 
 /** Fornecedor ou beneficiário de despesas. */

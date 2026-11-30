@@ -55,7 +55,7 @@ const STATUS: Record<UserStatus, { label: string; tone: BadgeTone }> = {
   inactivo: { label: "Inactivo", tone: "neutral" },
   bloqueado: { label: "Bloqueado", tone: "danger" },
 };
-const GESTOR_ROLES: Role[] = ["gestor", "morador", "porteiro"];
+const GESTOR_ROLES: Role[] = ["gestor", "morador", "porteiro", "assistente"];
 const OP_TEXT: Record<Op, { title: string; description: string; confirm: string; ok: string }> = {
   activate: { title: "Activar conta?", description: "O utilizador volta a poder iniciar sessão.", confirm: "Activar", ok: "Conta activada" },
   deactivate: { title: "Desactivar conta?", description: "As sessões abertas são terminadas e o acesso deixa de ser possível. O histórico é preservado.", confirm: "Desactivar", ok: "Conta desactivada" },

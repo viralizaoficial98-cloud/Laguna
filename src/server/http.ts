@@ -14,7 +14,7 @@ export async function handle(fn: () => Promise<Response>) {
   } catch (e) {
     const err = e instanceof ActionError ? e : toActionError(e);
     if (err.status >= 500) console.error("[api]", e);
-    return json({ error: err.message }, err.status);
+    return json({ error: err.message, ...(err.extra ?? {}) }, err.status);
   }
 }
 

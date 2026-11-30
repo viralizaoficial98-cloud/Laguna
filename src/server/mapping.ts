@@ -37,7 +37,7 @@ export const SPECS: Record<CollectionName, Spec> = {
   expenses: {
     delegate: "expense",
     fields: {
-      ...s("id period category description supplierId supplierName nif invoiceRef budgetLineId costCenter status notes createdBy voidReason"),
+      ...s("id period category description supplierId supplierName nif invoiceRef budgetLineId costCenter status notes createdBy voidReason competence familyId subfamilyId supplierKind payrollSheetId"),
       date: "date",
       amount: "money",
       invoiceDate: "date",
@@ -53,6 +53,7 @@ export const SPECS: Record<CollectionName, Spec> = {
       history: "json",
     },
   },
+  expenseClasses: { delegate: "expenseClass", fields: { ...s("id name parentId legacyCategory createdBy"), position: "int", active: "bool", createdAt: "datetime" } },
   suppliers: { delegate: "supplier", fields: { ...s("id name nif email phone address category notes"), active: "bool", createdAt: "datetime", history: "json" } },
   halls: { delegate: "hall", fields: { ...s("id name description"), capacity: "int", active: "bool", demo: "bool" } },
   reservations: {
@@ -130,6 +131,7 @@ export const WRITE_ORDER: CollectionName[] = [
   "quotas",
   "payments",
   "charges",
+  "expenseClasses",
   "suppliers",
   "expenses",
   "reservations",
