@@ -6,6 +6,7 @@ import { GestorDashboard } from "@/components/app/dashboards/gestor-dashboard";
 import { PorteiroDashboard } from "@/components/app/dashboards/porteiro-dashboard";
 import { MoradorDashboard } from "@/components/app/dashboards/morador-dashboard";
 import { FinanceiroDashboard } from "@/components/app/dashboards/financeiro-dashboard";
+import { AssistenteDashboard } from "@/components/app/dashboards/assistente-dashboard";
 
 export default function PainelPage() {
   const session = useSession();
@@ -21,5 +22,7 @@ export default function PainelPage() {
       return <PorteiroDashboard session={session} />;
     case "morador":
       return <MoradorDashboard session={session} />;
+    case "assistente":
+      return <AssistenteDashboard session={session} />;
   }
 }

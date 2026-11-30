@@ -609,7 +609,10 @@ export async function applyImport(sess: Session, fileIds: string[], d: Decisions
           const expense = {
             id,
             date,
-            period: periodOf(date),
+            // competência = mês do mapa importado (título do ficheiro); sem mês no título fica "por rever"
+            competence: e.month ?? undefined,
+            period: periodOf(e.month ? `${e.month}-15` : date),
+            supplierKind: "habitual",
             category: it.category,
             description: it.description,
             amount: it.amount,

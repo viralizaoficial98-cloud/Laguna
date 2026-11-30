@@ -23,7 +23,7 @@ npm run users:activation-link -- jose.leiria@residenciallaguna.ao   # ligação 
 npm run dev                   # http://localhost:3000
 ```
 
-Verificações: `npm run lint` · `npm run build` · `npm run test:unit` · `BASE_URL=http://localhost:3000 npm run test:api`
+Verificações: `npm run lint` · `npm run build` · `npm run test:unit` · `npm run test:despesas-unit` · `BASE_URL=http://localhost:3000 npm run test:api` · `BASE_URL=… npm run test:despesas`
 (apenas contra uma base de dados de teste) · `npm run db:verify`.
 
 ## Contas (cinco perfis)
@@ -139,3 +139,5 @@ public/images/
 - `scripts/*` — importação, contas iniciais, ligações de activação, verificação e cópia de segurança.
 - `tests/*` — testes unitários e de integração da API (`test:unit`, `test:api`, `test:gestao`).
 - `docs/ANALISE-GESTAO-NELSON.md` — análise dos três ficheiros Excel, conflitos identificados e plano técnico.
+- `docs/FASE1-DESPESAS-MAPAS-PESSOAL.md` — despesas por família/subfamília e competência, mapas mensal e trimestral,
+  Gestão de Pessoal (trabalhadores e folhas por equipa), perfil Assistente Administrativa e decisões pendentes.

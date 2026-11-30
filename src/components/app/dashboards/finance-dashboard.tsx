@@ -9,6 +9,7 @@ import { StatCard } from "@/components/ui/stat-card";
 import { DemoDataNote } from "@/components/ui/demo-badge";
 import { Donut, GroupedBars, MultiLine, SimpleBars, TrendArea } from "@/components/charts/charts";
 import { PeriodFilter, periodLabel, previousPeriod, type PeriodValue } from "./period-filter";
+import { ExpenseFamilySummary } from "./expense-family-summary";
 
 /**
  * Dashboard financeiro (fonte única `useFinance`).
@@ -120,6 +121,7 @@ export function FinanceDashboard({ mode = "full" }: { mode?: "full" | "limited" 
             {f.expensesByCategory.length ? <Donut data={f.expensesByCategory} valueFormat={formatKzCompact} centerValue={`${(f.expensesTotal / 1_000_000).toFixed(1)} M`} centerLabel="Kz" /> : <p className="text-sm text-graphite-500">Sem despesas no período.</p>}
           </CardBody>
         </Card>
+        <ExpenseFamilySummary year={period.year} quarter={period.quarter || undefined} />
         <Card>
           <CardHeader title="Evolução do saldo" description={`Acumulado por trimestre · ${period.year}`} />
           <CardBody>

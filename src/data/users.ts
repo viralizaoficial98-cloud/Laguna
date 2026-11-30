@@ -29,6 +29,7 @@ export const roleLabels: Record<Role, string> = {
   financeiro: "Gestor Financeiro",
   morador: "Morador",
   porteiro: "Portaria",
+  assistente: "Assistente Administrativa",
 };
 
 export const roleDescriptions: Record<Role, string> = {
@@ -37,6 +38,7 @@ export const roleDescriptions: Record<Role, string> = {
   financeiro: "Receitas, cobranças, comprovativos, despesas, recibos, extractos, reservas e verificação financeira",
   morador: "Quotas trimestrais, comprovativos, reservas de salões, visitas, ocorrências e desocupação",
   porteiro: "Visitantes autorizados, eventos em salões e autorizações de saída",
+  assistente: "Lançamento de despesas, mapas mensais e trimestrais, fichas de trabalhadores e folhas salariais",
 };
 
-export const ROLES: Role[] = ["administrador", "gestor", "financeiro", "morador", "porteiro"];
+export const ROLES: Role[] = ["administrador", "gestor", "financeiro", "morador", "porteiro", "assistente"];

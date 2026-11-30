@@ -30,6 +30,7 @@ import type {
   Elevator,
   ElevatorStatus,
   Expense,
+  ExpenseClass,
   PaymentMethod,
   Supplier,
   GuestPresence,
@@ -61,6 +62,9 @@ import { createSeedMoveOuts, createSeedOccupancies, createSeedReservations, newC
 import { computeAccount, quotaStatusFrom } from "@/lib/account";
 import { can, PermissionError, type Permission } from "@/config/permissions";
 import { parseQuarter, quarterOf, todayISO, uid } from "@/lib/utils";
+import { seedExpenseClasses } from "@/data/expense-classes";
+import { isKz, netOf, roundKz, subKz } from "@/lib/money";
+import { COMPETENCE_RE } from "@/domain/expense-maps";
 
 export interface DemoData {
   settings: CondoSettings;
@@ -76,6 +80,7 @@ export interface DemoData {
   elevators: Elevator[];
   opsTasks: OpsTask[];
   expenses: Expense[];
+  expenseClasses: ExpenseClass[];
   suppliers: Supplier[];
   accessLogs: AccessLog[];
   documents: CondoDocument[];
@@ -120,8 +125,19 @@ export interface DemoActions {
     validate?: boolean;
     clientKey?: string;
   }) => Payment;
+  /**
+   * Lança uma despesa. `competence` (AAAA-MM) é o mês do mapa; por omissão, o mês da data.
+   * Fornecedor habitual (`supplierId`) ou ocasional (`supplierKind: "ocasional"` + nome/NIF manuais);
+   * a família/subfamília é independente do tipo de fornecedor. `status: "paga"` regista o pagamento
+   * já efectuado (data do pagamento obrigatória).
+   */
   addExpense: (e: Omit<Expense, "id" | "period">) => Expense;
   updateExpense: (id: string, patch: Partial<Omit<Expense, "id" | "period" | "payments" | "paidAmount" | "history">>, note?: string) => void;
+  /** Confirma a competência (AAAA-MM) de lançamentos anteriores indicados como "por rever". */
+  confirmExpenseCompetence: (ids: string[], competence: string) => number;
+  /** Cria ou altera uma família (sem parentId) ou subfamília de despesa. */
+  saveExpenseClass: (c: Pick<ExpenseClass, "name"> & Partial<Pick<ExpenseClass, "id" | "parentId" | "legacyCategory" | "position">>) => ExpenseClass;
+  setExpenseClassActive: (id: string, active: boolean) => void;
   approveExpense: (id: string) => void;
   payExpense: (id: string, p: { date: string; amount: number; method?: PaymentMethod; reference?: string }) => void;
   voidExpense: (id: string, reason: string) => void;
@@ -183,6 +199,7 @@ export function initialData(): DemoData {
     elevators: seedElevators,
     opsTasks: seedOpsTasks,
     expenses: seedExpenses,
+    expenseClasses: seedExpenseClasses,
     suppliers: [],
     accessLogs: seedAccessLogs,
     documents: seedDocuments,
@@ -212,6 +229,7 @@ export function emptyData(): DemoData {
     elevators: [],
     opsTasks: [],
     expenses: [],
+    expenseClasses: [],
     suppliers: [],
     accessLogs: [],
     documents: [],
@@ -239,6 +257,7 @@ export const COLLECTIONS = [
   "elevators",
   "opsTasks",
   "expenses",
+  "expenseClasses",
   "suppliers",
   "accessLogs",
   "documents",
@@ -548,44 +567,128 @@ export function createActions(set: DomainSet, get: DomainGet): DemoActions {
       },
 
       addExpense: (e) => {
-        assertCan("expenses.manage");
+        assertCan("expenses.record");
         const sess = session()!;
         if (!e.description?.trim() || !(e.amount > 0)) throw new Error("Indique a descrição e o valor da despesa.");
-        if (!e.date) throw new Error("Indique a data da despesa.");
+        if (!e.date && !e.paymentDate && !e.invoiceDate) throw new Error("Indique a data da despesa.");
         const s = get();
-        if (e.invoiceRef && (e.supplierId || e.nif) && s.expenses.some((x) => x.status !== "anulada" && x.invoiceRef === e.invoiceRef && ((e.supplierId && x.supplierId === e.supplierId) || (e.nif && x.nif === e.nif))))
-          throw new Error(`Já existe uma despesa com a factura ${e.invoiceRef} deste fornecedor.`);
-        const vat = e.vat ?? 0;
-        const withholding = e.withholding ?? 0;
+        const money = normalizeExpenseMoney(e);
+        const supplier = normalizeSupplier(e, s.suppliers);
+        const cls = classify(e, s.expenseClasses, e.category);
+        if (supplier.invoiceRef && (supplier.supplierId || supplier.nif) && s.expenses.some((x) => x.status !== "anulada" && x.invoiceRef === supplier.invoiceRef && ((supplier.supplierId && x.supplierId === supplier.supplierId) || (supplier.nif && x.nif === supplier.nif))))
+          throw new Error(`Já existe uma despesa com a factura ${supplier.invoiceRef} deste fornecedor.`);
+        const status = e.status ?? "pendente";
+        if (!["pendente", "aprovada", "paga"].includes(status)) throw new Error("Estado inicial inválido.");
+        if (status === "aprovada") assertCan("expenses.manage");
+        if (status === "paga" && !e.paymentDate) throw new Error("Indique a data do pagamento.");
+        if (e.paymentDate && e.paymentDate > todayISO()) throw new Error("A data do pagamento não pode ser futura.");
+        const date = e.paymentDate ?? e.invoiceDate ?? e.date;
+        const competence = e.competence ?? date.slice(0, 7);
+        if (!COMPETENCE_RE.test(competence)) throw new Error("Competência inválida (AAAA-MM).");
         const now = new Date().toISOString();
+        const { payrollSheetId: _ignored, payments: _p, paidAmount: _pa, ...rest } = e;
+        void _ignored;
+        void _p;
+        void _pa;
+        const paidNow = status === "paga" ? money.netAmount : 0;
         const exp: Expense = {
-          ...e,
+          ...rest,
+          ...supplier,
+          ...cls,
+          ...money,
           id: nid("exp"),
-          period: quarterOf(e.date),
-          vat,
-          withholding,
-          netAmount: e.netAmount ?? Math.round((e.amount + vat - withholding) * 100) / 100,
-          status: e.status ?? "pendente",
-          paidAmount: e.paidAmount ?? (e.status === "paga" ? Math.round((e.amount + vat - withholding) * 100) / 100 : 0),
+          date,
+          competence,
+          period: quarterOf(`${competence}-15`),
+          status,
+          paidAmount: paidNow,
+          payments: status === "paga" ? [{ id: nid("xpp"), date: e.paymentDate!, amount: paidNow, by: sess.name, at: now }] : undefined,
           createdBy: sess.name,
-          history: [...(e.history ?? []), { at: now, by: sess.name, text: e.source ? `Importada de ${e.source.file} (linha ${e.source.row}).` : "Despesa registada." }],
+          history: [
+            ...(e.history ?? []),
+            { at: now, by: sess.name, text: e.source ? `Importada de ${e.source.file} (linha ${e.source.row}).` : `Despesa registada${status === "paga" ? ` como paga em ${e.paymentDate}` : ""} (competência ${competence}).` },
+            ...(money.netAmount !== netOf(money.amount, money.vat, money.withholding) ? [{ at: now, by: sess.name, text: `Líquido apurado pela administração (${money.netAmount}) difere do cálculo valor + IVA − retenção em ${subKz(money.netAmount, netOf(money.amount, money.vat, money.withholding))} Kz.` }] : []),
+          ],
         };
-        set((st) => ({ expenses: [exp, ...st.expenses], audit: [audit("Despesa registada", "expense", exp.id, `${e.category} · ${e.amount} Kz${e.invoiceRef ? ` · ${e.invoiceRef}` : ""}`), ...st.audit] }));
+        set((st) => ({ expenses: [exp, ...st.expenses], audit: [audit("Despesa registada", "expense", exp.id, `${exp.category} · ${exp.amount} Kz${exp.invoiceRef ? ` · ${exp.invoiceRef}` : ""} · competência ${competence}`), ...st.audit] }));
         return exp;
       },
       updateExpense: (id, patch, note) => {
-        assertCan("expenses.manage");
+        assertCan("expenses.record");
         const sess = session()!;
         const s = get();
         const cur = s.expenses.find((x) => x.id === id);
         if (!cur) throw new Error("Despesa inexistente.");
         if (cur.status === "anulada") throw new Error("Despesa anulada — não pode ser alterada.");
-        const next: Expense = { ...cur, ...patch, id, period: quarterOf(patch.date ?? cur.date) };
-        if (!(next.amount > 0)) throw new Error("O valor da despesa deve ser positivo.");
-        next.netAmount = patch.netAmount ?? Math.round((next.amount + (next.vat ?? 0) - (next.withholding ?? 0)) * 100) / 100;
-        const changed = Object.keys(patch).filter((k) => JSON.stringify((cur as unknown as Record<string, unknown>)[k]) !== JSON.stringify((patch as Record<string, unknown>)[k]));
+        // o vínculo à folha salarial é gerido pela Gestão de Pessoal; o estado, pelas acções próprias
+        const { payrollSheetId: _ps, status: st, ...clean } = patch as Partial<Expense>;
+        void _ps;
+        if (st !== undefined && st !== cur.status) throw new Error("O estado da despesa muda apenas por aprovação, pagamento ou anulação.");
+        if (clean.competence !== undefined && !COMPETENCE_RE.test(clean.competence)) throw new Error("Competência inválida (AAAA-MM).");
+        const merged: Expense = { ...cur, ...clean };
+        const money = normalizeExpenseMoney({ ...merged, netAmount: clean.netAmount ?? (clean.amount !== undefined || clean.vat !== undefined || clean.withholding !== undefined ? undefined : cur.netAmount) });
+        const supplier = "supplierKind" in clean || "supplierId" in clean || "supplierName" in clean || "nif" in clean ? normalizeSupplier(merged, s.suppliers) : {};
+        const cls = "familyId" in clean || "subfamilyId" in clean ? classify(merged, s.expenseClasses, cur.category) : {};
+        const next: Expense = { ...merged, ...supplier, ...cls, ...money, id };
+        next.period = next.competence ? quarterOf(`${next.competence}-15`) : quarterOf(next.date);
+        const changed = Object.keys(clean).filter((k) => JSON.stringify((cur as unknown as Record<string, unknown>)[k]) !== JSON.stringify((next as unknown as Record<string, unknown>)[k]));
         next.history = [...(cur.history ?? []), { at: new Date().toISOString(), by: sess.name, text: `Corrigida: ${changed.join(", ") || "sem alterações"}${note ? ` — ${note}` : ""}` }];
-        set({ expenses: s.expenses.map((x) => (x.id === id ? next : x)), audit: [audit("Despesa corrigida", "expense", id, changed.map((k) => `${k}: ${JSON.stringify((cur as unknown as Record<string, unknown>)[k])} → ${JSON.stringify((patch as Record<string, unknown>)[k])}`).join("; ").slice(0, 900)), ...s.audit] });
+        set({ expenses: s.expenses.map((x) => (x.id === id ? next : x)), audit: [audit("Despesa corrigida", "expense", id, changed.map((k) => `${k}: ${JSON.stringify((cur as unknown as Record<string, unknown>)[k])} → ${JSON.stringify((next as unknown as Record<string, unknown>)[k])}`).join("; ").slice(0, 900)), ...s.audit] });
+      },
+      confirmExpenseCompetence: (ids, competence) => {
+        assertCan("expenses.record");
+        if (!COMPETENCE_RE.test(competence)) throw new Error("Competência inválida (AAAA-MM).");
+        const sess = session()!;
+        const s = get();
+        const now = new Date().toISOString();
+        const target = new Set(ids);
+        let n = 0;
+        const expenses = s.expenses.map((x) => {
+          if (!target.has(x.id) || x.competence || x.status === "anulada") return x;
+          n++;
+          return { ...x, competence, period: quarterOf(`${competence}-15`), history: [...(x.history ?? []), { at: now, by: sess.name, text: `Competência confirmada: ${competence}.` }] };
+        });
+        if (!n) throw new Error("Nenhum lançamento com competência por rever.");
+        set({ expenses, audit: [audit("Competência de despesas confirmada", "expense", ids.slice(0, 3).join(","), `${n} lançamento(s) → ${competence}`), ...s.audit] });
+        return n;
+      },
+      saveExpenseClass: (c) => {
+        assertCan("expenses.classes");
+        const sess = session()!;
+        const s = get();
+        const name = c.name?.trim();
+        if (!name) throw new Error("Indique o nome.");
+        const existing = c.id ? s.expenseClasses.find((x) => x.id === c.id) : undefined;
+        if (c.id && !existing) throw new Error("Família inexistente.");
+        const parentId = existing ? existing.parentId : c.parentId || undefined;
+        if (parentId) {
+          const parent = s.expenseClasses.find((x) => x.id === parentId);
+          if (!parent || parent.parentId) throw new Error("A subfamília tem de pertencer a uma família.");
+        }
+        const norm = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+        if (s.expenseClasses.some((x) => x.id !== existing?.id && (x.parentId ?? "") === (parentId ?? "") && norm(x.name) === norm(name))) throw new Error(`Já existe "${name}" ${parentId ? "nesta família" : "na lista de famílias"}.`);
+        const legacy = parentId ? undefined : (c.legacyCategory ?? existing?.legacyCategory ?? "Administração");
+        if (legacy && !LEGACY_CATEGORIES.includes(legacy)) throw new Error("Categoria de indicadores inválida.");
+        const siblings = s.expenseClasses.filter((x) => (x.parentId ?? "") === (parentId ?? ""));
+        const next: ExpenseClass = {
+          id: existing?.id ?? nid("xc"),
+          name,
+          parentId,
+          legacyCategory: legacy,
+          position: c.position ?? existing?.position ?? Math.max(0, ...siblings.map((x) => x.position)) + 1,
+          active: existing?.active ?? true,
+          createdAt: existing?.createdAt ?? new Date().toISOString(),
+          createdBy: existing?.createdBy ?? sess.name,
+        };
+        set({ expenseClasses: upsert(s.expenseClasses, next), audit: [audit(existing ? "Família de despesa alterada" : parentId ? "Subfamília de despesa criada" : "Família de despesa criada", "expense_class", next.id, name), ...s.audit] });
+        return next;
+      },
+      setExpenseClassActive: (id, active) => {
+        assertCan("expenses.classes");
+        const s = get();
+        const cur = s.expenseClasses.find((x) => x.id === id);
+        if (!cur) throw new Error("Família inexistente.");
+        set({ expenseClasses: s.expenseClasses.map((x) => (x.id === id ? { ...x, active } : x)), audit: [audit(active ? "Família de despesa reactivada" : "Família de despesa desactivada", "expense_class", id, cur.name), ...s.audit] });
       },
       approveExpense: (id) => {
         assertCan("expenses.manage");
@@ -605,11 +708,11 @@ export function createActions(set: DomainSet, get: DomainGet): DemoActions {
         const cur = s.expenses.find((x) => x.id === id);
         if (!cur) throw new Error("Despesa inexistente.");
         if (cur.status === "anulada" || cur.status === "paga" || !cur.status) throw new Error("Esta despesa não está por pagar.");
-        const due = Math.round(((cur.netAmount ?? cur.amount) - (cur.paidAmount ?? 0)) * 100) / 100;
-        if (!(p.amount > 0) || p.amount > due + 0.005) throw new Error(`Valor inválido. Em falta: ${due.toLocaleString("pt-AO")} Kz.`);
+        const due = subKz(cur.netAmount ?? cur.amount, cur.paidAmount ?? 0);
+        if (!(p.amount > 0) || !isKz(p.amount) || subKz(p.amount, due) > 0) throw new Error(`Valor inválido. Em falta: ${due.toLocaleString("pt-AO")} Kz.`);
         const now = new Date().toISOString();
-        const paidAmount = Math.round(((cur.paidAmount ?? 0) + p.amount) * 100) / 100;
-        const status = paidAmount >= (cur.netAmount ?? cur.amount) - 0.005 ? "paga" : "parcialmente_paga";
+        const paidAmount = roundKz(subKz(cur.paidAmount ?? 0, -p.amount));
+        const status = subKz(cur.netAmount ?? cur.amount, paidAmount) <= 0 ? "paga" : "parcialmente_paga";
         set({
           expenses: s.expenses.map((x) =>
             x.id === id
@@ -1210,4 +1313,59 @@ function nextMoveOutStatus(m: Pick<MoveOut, "financial" | "operational" | "statu
   if (m.financial.status === "regularizada") return "em_verificacao_operacional";
   if (m.operational.status === "concluida") return "em_verificacao_financeira";
   return m.financial.status === "pendente" && m.status === "solicitacao_recebida" && !m.operational.at ? "solicitacao_recebida" : "em_verificacao_financeira";
+}
+
+const LEGACY_CATEGORIES: Expense["category"][] = ["Limpeza", "Jardinagem", "Manutenção", "Elevadores", "Segurança e portaria", "Energia e água", "Administração"];
+
+/** Valores monetários exactos (duas casas). O líquido registado pode diferir do cálculo (arredondamento do mapa). */
+function normalizeExpenseMoney(e: Pick<Expense, "amount" | "vat" | "withholding" | "netAmount">) {
+  for (const [k, v] of [["valor", e.amount], ["IVA", e.vat ?? 0], ["retenção", e.withholding ?? 0], ["líquido", e.netAmount ?? 0]] as const) {
+    if (!Number.isFinite(v) || v < 0) throw new Error(`Valor inválido (${k}).`);
+    if (!isKz(v)) throw new Error(`O ${k} deve ter no máximo duas casas decimais.`);
+  }
+  if (!(e.amount > 0)) throw new Error("O valor da despesa deve ser positivo.");
+  const amount = roundKz(e.amount);
+  const vat = roundKz(e.vat ?? 0);
+  const withholding = roundKz(e.withholding ?? 0);
+  const calc = netOf(amount, vat, withholding);
+  const netAmount = e.netAmount === undefined || e.netAmount === null ? calc : roundKz(e.netAmount);
+  if (netAmount <= 0) throw new Error("O líquido pago deve ser positivo.");
+  // diferenças acima de 1 Kz não são arredondamentos: exigem correcção dos valores
+  if (Math.abs(subKz(netAmount, calc)) > 1) throw new Error(`O líquido (${netAmount}) difere do cálculo valor + IVA − retenção (${calc}) em mais de 1 Kz. Verifique os valores.`);
+  return { amount, vat, withholding, netAmount };
+}
+
+/** Fornecedor habitual (cadastro) ou ocasional ("Outros fornecedores"). */
+function normalizeSupplier(e: Partial<Expense>, suppliers: Supplier[]): Pick<Expense, "supplierKind" | "supplierId" | "supplierName" | "nif" | "invoiceRef"> {
+  const kind = e.supplierKind ?? (e.supplierId ? "habitual" : e.supplierName ? "ocasional" : undefined);
+  const nif = e.nif?.trim() || undefined;
+  const invoiceRef = e.invoiceRef?.trim() || undefined;
+  if (kind === "habitual") {
+    const sup = suppliers.find((x) => x.id === e.supplierId);
+    if (!sup) throw new Error("Seleccione um fornecedor habitual do cadastro.");
+    return { supplierKind: "habitual", supplierId: sup.id, supplierName: sup.name, nif: nif ?? sup.nif, invoiceRef };
+  }
+  if (kind === "ocasional") {
+    const name = e.supplierName?.trim();
+    if (!name) throw new Error("Identifique o prestador ocasional (nome).");
+    return { supplierKind: "ocasional", supplierId: undefined, supplierName: name, nif, invoiceRef };
+  }
+  return { supplierKind: undefined, supplierId: undefined, supplierName: undefined, nif, invoiceRef };
+}
+
+/** Família/subfamília (a categoria antiga dos indicadores segue a família). */
+function classify(e: Pick<Expense, "familyId" | "subfamilyId">, classes: ExpenseClass[], fallback: Expense["category"]): Pick<Expense, "familyId" | "subfamilyId" | "category"> {
+  if (!e.familyId) {
+    if (e.subfamilyId) throw new Error("Seleccione a família da subfamília.");
+    return { familyId: undefined, subfamilyId: undefined, category: LEGACY_CATEGORIES.includes(fallback) ? fallback : "Administração" };
+  }
+  const fam = classes.find((c) => c.id === e.familyId && !c.parentId);
+  if (!fam) throw new Error("Família de despesa inexistente.");
+  let subfamilyId: string | undefined;
+  if (e.subfamilyId) {
+    const sub = classes.find((c) => c.id === e.subfamilyId);
+    if (!sub || sub.parentId !== fam.id) throw new Error("A subfamília não pertence à família seleccionada.");
+    subfamilyId = sub.id;
+  } else if (classes.some((c) => c.parentId === fam.id && c.active)) throw new Error(`Seleccione a subfamília de ${fam.name}.`);
+  return { familyId: fam.id, subfamilyId, category: fam.legacyCategory ?? (LEGACY_CATEGORIES.includes(fallback) ? fallback : "Administração") };
 }

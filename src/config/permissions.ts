@@ -12,6 +12,8 @@ import type { Role } from "@/types";
  *  - financeiro    → Saraiva (Gestor Financeiro): finanças, cobranças, despesas, reservas e verificação financeira
  *  - morador       → próprias quotas, comprovativos, visitas e ocorrências
  *  - porteiro      → controlo de entradas e saídas de visitantes
+ *  - assistente    → colaboradora administrativa: lança despesas e trabalha em Gestão de Pessoal
+ *                    (sem aprovar/pagar/anular despesas e sem acesso a quotas, moradores ou auditoria)
  */
 export type Permission =
   | "executive.view"
@@ -32,6 +34,13 @@ export type Permission =
   | "accounts.view"
   | "expenses.manage"
   | "expenses.view"
+  | "expenses.record"
+  | "expenses.classes"
+  | "staff.view"
+  | "staff.manage"
+  | "payroll.view"
+  | "payroll.manage"
+  | "payroll.validate"
   | "notices.publish"
   | "notices.view"
   | "circulars.issue"
@@ -98,8 +107,20 @@ const MATRIX: Record<Permission, Role[]> = {
   "payments.submit": ["morador"],
   "receipts.issue": ["administrador", "financeiro", "gestor"],
   "accounts.view": ["administrador", "financeiro", "gestor"],
+  // aprovar, pagar, anular e eliminar despesas
   "expenses.manage": ["financeiro", "gestor"],
-  "expenses.view": ["administrador", "financeiro", "gestor"],
+  "expenses.view": ["administrador", "financeiro", "gestor", "assistente"],
+  // lançar e corrigir despesas (incluindo as já pagas que constam do mapa mensal)
+  "expenses.record": ["financeiro", "gestor", "assistente"],
+  // completar a lista aprovada de famílias e subfamílias
+  "expenses.classes": ["administrador", "gestor", "financeiro"],
+  // Gestão de Pessoal: fichas dos trabalhadores (sem valores salariais)
+  "staff.view": ["administrador", "gestor", "assistente"],
+  "staff.manage": ["administrador", "gestor", "assistente"],
+  // folhas salariais (detalhe salarial individual) — perfis aprovados; o Gestor Financeiro só vê o total pago em Despesas
+  "payroll.view": ["administrador", "gestor", "assistente"],
+  "payroll.manage": ["administrador", "gestor", "assistente"],
+  "payroll.validate": ["administrador", "gestor"],
   "notices.publish": ["administrador", "gestor"],
   "notices.view": ["administrador", "gestor", "financeiro", "morador"],
   "circulars.issue": ["administrador", "gestor"],
@@ -137,7 +158,7 @@ const MATRIX: Record<Permission, Role[]> = {
   "data.import": ["administrador", "gestor"],
   // proprietários e inquilinos (titularidade separada da residência)
   "holders.manage": ["administrador", "gestor"],
-  "suppliers.manage": ["administrador", "gestor", "financeiro"],
+  "suppliers.manage": ["administrador", "gestor", "financeiro", "assistente"],
   "budget.view": ["administrador", "gestor", "financeiro"],
   "budget.manage": ["administrador", "gestor", "financeiro"],
   "revenues.manage": ["administrador", "gestor", "financeiro"],

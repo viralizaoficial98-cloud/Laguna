@@ -25,6 +25,8 @@ enum Role {
   financeiro
   morador
   porteiro
+  /// colaboradora administrativa: lança despesas e trabalha em Gestão de Pessoal
+  assistente
 }
 
 enum Typology {
@@ -401,8 +403,20 @@ model Expense {
   history      String?   @db.LongText
   createdBy    String?   @db.VarChar(160)
   voidReason   String?   @db.Text
+  /// mês de competência do mapa (AAAA-MM). Nulo = registo anterior: competência por rever (usa o mês de `date`)
+  competence   String?   @db.VarChar(7)
+  /// família e subfamília (expense_classes) — independentes do tipo de fornecedor
+  familyId     String?   @db.VarChar(64)
+  subfamilyId  String?   @db.VarChar(64)
+  /// habitual (cadastro de fornecedores) | ocasional ("Outros fornecedores", identificado manualmente)
+  supplierKind String?   @db.VarChar(12)
+  /// folha salarial a que o pagamento está vinculado (gerido apenas pela API de Gestão de Pessoal)
+  payrollSheetId String? @db.VarChar(64)
 
   @@index([period])
+  @@index([competence])
+  @@index([familyId])
+  @@index([payrollSheetId])
   @@index([supplierId])
   @@index([invoiceRef])
   @@index([budgetLineId])
@@ -971,4 +985,122 @@ model Revenue {
 
   @@index([period])
   @@map("revenues")
+}
+
+// ————————————————————————— Classificação das despesas —————————————————————————
+
+/// Famílias (parentId nulo) e subfamílias de despesa. Lista aprovada, completada pela administração.
+model ExpenseClass {
+  id             String   @id @db.VarChar(64)
+  name           String   @db.VarChar(120)
+  parentId       String?  @db.VarChar(64)
+  /// categoria antiga usada nos indicadores existentes (Limpeza, Manutenção, Energia e água…)
+  legacyCategory String?  @db.VarChar(40)
+  position       Int
+  active         Boolean
+  createdAt      DateTime @db.DateTime(3)
+  createdBy      String?  @db.VarChar(160)
+
+  @@index([parentId])
+  @@map("expense_classes")
+}
+
+// ————————————————————————— Gestão de Pessoal —————————————————————————
+
+model StaffTeam {
+  id       String  @id @db.VarChar(64)
+  name     String  @unique @db.VarChar(80)
+  position Int
+  active   Boolean
+
+  workers StaffWorker[]
+  sheets  PayrollSheet[]
+
+  @@map("staff_teams")
+}
+
+model StaffWorker {
+  id        String    @id @db.VarChar(64)
+  name      String    @db.VarChar(160)
+  jobTitle  String    @db.VarChar(120)
+  email     String?   @db.VarChar(190)
+  phone     String?   @db.VarChar(40)
+  teamId    String    @db.VarChar(64)
+  /// activo | inactivo | suspenso
+  status    String    @db.VarChar(16)
+  startDate DateTime? @db.Date
+  endDate   DateTime? @db.Date
+  notes     String?   @db.Text
+  history   String?   @db.LongText
+  createdAt DateTime  @default(now()) @db.DateTime(3)
+  createdBy String?   @db.VarChar(160)
+
+  team  StaffTeam     @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  lines PayrollLine[]
+
+  @@index([teamId])
+  @@index([status])
+  @@map("staff_workers")
+}
+
+/// Folha salarial: uma por mês e equipa. Valores apurados no Primavera, registados e conferidos no portal.
+model PayrollSheet {
+  id          String    @id @db.VarChar(64)
+  year        Int
+  month       Int
+  teamId      String    @db.VarChar(64)
+  /// rascunho | validada
+  status      String    @db.VarChar(16)
+  notes       String?   @db.Text
+  preparedBy  String?   @db.VarChar(160)
+  validatedBy String?   @db.VarChar(160)
+  validatedAt DateTime? @db.DateTime(3)
+  /// lançamento de despesa que paga esta folha (impede a dupla contagem)
+  expenseId   String?   @unique @db.VarChar(80)
+  history     String?   @db.LongText
+  createdAt   DateTime  @default(now()) @db.DateTime(3)
+  updatedAt   DateTime  @updatedAt @db.DateTime(3)
+
+  team  StaffTeam     @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  lines PayrollLine[]
+
+  @@unique([year, month, teamId])
+  @@map("payroll_sheets")
+}
+
+model PayrollLine {
+  id               String  @id @db.VarChar(64)
+  sheetId          String  @db.VarChar(64)
+  workerId         String  @db.VarChar(64)
+  /// cópia do nome e da função na data da folha (histórico)
+  workerName       String  @db.VarChar(160)
+  jobTitle         String  @db.VarChar(120)
+  position         Int
+  baseSalary       Decimal @db.Decimal(14, 2)
+  /// faltas ou descontos disciplinares
+  absenceDeduction Decimal @db.Decimal(14, 2)
+  bonuses          Decimal @db.Decimal(14, 2)
+  holidaySubsidy   Decimal @db.Decimal(14, 2)
+  christmasSubsidy Decimal @db.Decimal(14, 2)
+  overtime         Decimal @db.Decimal(14, 2)
+  /// outros subsídios (ex.: chefia, alimentação, transporte)
+  otherSubsidies   Decimal @db.Decimal(14, 2)
+  /// salário ilíquido apurado
+  grossSalary      Decimal @db.Decimal(14, 2)
+  /// matéria colectável de IRT
+  irtBase          Decimal @db.Decimal(14, 2)
+  irt              Decimal @db.Decimal(14, 2)
+  inssWorker       Decimal @db.Decimal(14, 2)
+  inssEmployer     Decimal @db.Decimal(14, 2)
+  remainder        Decimal @db.Decimal(14, 2)
+  /// vales ou adiantamentos
+  advances         Decimal @db.Decimal(14, 2)
+  netPay           Decimal @db.Decimal(14, 2)
+  notes            String? @db.Text
+
+  sheet  PayrollSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  worker StaffWorker  @relation(fields: [workerId], references: [id], onDelete: Restrict)
+
+  @@unique([sheetId, workerId])
+  @@map("payroll_lines")
 }

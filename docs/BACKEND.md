@@ -60,6 +60,8 @@ Todas as operações (aceites e recusadas) ficam em `action_log`; as de negócio
 | Fornecedores e despesas | `suppliers` (+ colunas novas em `expenses`: fornecedor, NIF, factura, IVA, retenção, líquido, rubrica, estado, pagamentos, origem) |
 | Declarações e assinatura | `declaration_types`, `declarations`, `signatures` |
 | Orçamento | `budgets`, `budget_lines`, `budget_executions`, `revenues` |
+| Classificação de despesas | `expense_classes` (famílias e subfamílias) + colunas `competence`, `familyId`, `subfamilyId`, `supplierKind`, `payrollSheetId` em `expenses` |
+| Gestão de Pessoal | `staff_teams`, `staff_workers`, `payroll_sheets` (uma por mês e equipa; `expenseId` único), `payroll_lines` |
 
 Montantes: `DECIMAL(14,2)`. Datas: `DATE`; instantes: `DATETIME(3)` em UTC. Históricos, convidados, listas de verificação
 e metadados de anexos: JSON em `LONGTEXT` (compatível com MySQL e MariaDB). Esquema: `prisma/schema.prisma`;
@@ -134,4 +136,19 @@ pagamentos, etc.). Devem ser validados e substituídos pelos dados reais à medi
 |---|---|
 | `npm run test:unit` | regras de negócio, mapeamento domínio ↔ base de dados, projecção por perfil (sem base de dados) |
 | `BASE_URL=… npm run test:api` | API contra um servidor e uma base de dados **de teste** (login, perfis, utilizadores, concorrência, ficheiros, reservas, desocupação, auditoria) |
+| `npm run test:despesas-unit` | despesas por família/competência, mapas mensal/trimestral, folhas (conferência), permissões e projecção (sem base de dados) |
+| `BASE_URL=… npm run test:despesas` | fornecedor habitual/ocasional, Fevereiro pago em Março, trimestral = soma dos meses, folhas das três equipas, vínculo do pagamento sem dupla contagem, acessos (gestor, colaboradora, financeiro, morador, portaria, anónimo) |
 | `BASE_URL=… XLSX_DIR=… npm run test:gestao` | gestão do Nelson: permissões, proprietários/inquilinos, pagamento presencial, despesas/fornecedores, assinatura, declarações (pedido → assinatura → verificação), importação Excel (pré-visualização, cópia de segurança, idempotência, preservação dos dados), receitas. `XLSX_DIR` (opcional) aponta para os três ficheiros Excel, que não estão no repositório |
+
+## Despesas, mapas e Gestão de Pessoal (fase 1)
+
+Migração `20261130000000_despesas_mapas_pessoal` (apenas adiciona colunas, tabelas, índices, valores de ENUM do perfil
+`assistente` e a lista inicial de famílias/equipas — não altera nem apaga dados). Detalhe e decisões pendentes:
+[FASE1-DESPESAS-MAPAS-PESSOAL.md](FASE1-DESPESAS-MAPAS-PESSOAL.md).
+
+- `src/domain/expense-maps.ts` — mapas mensal/trimestral (competência ou data de pagamento), partilhado cliente/servidor.
+- `src/lib/money.ts` — aritmética exacta em cêntimos.
+- `src/domain/payroll.ts` — campos das folhas e conferência aritmética (sem fórmulas fiscais).
+- `src/server/mgmt/staff.ts` — trabalhadores, folhas, validação, vínculo do pagamento em Despesas.
+- APIs: `/api/expenses/map`, `/api/expenses/quarter` (`format=csv`), `/api/staff/teams`, `/api/staff/workers[/:id]`,
+  `/api/payroll[/:id]`, `/api/payroll/:id/status|expense|export`, `/api/payroll/linkable-expenses`.

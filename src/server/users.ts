@@ -14,8 +14,8 @@ import { issueToken, newId } from "./auth";
 import type { Session } from "@/types";
 import { acquireWriteLock, bumpVersion } from "./state";
 
-const GESTOR_MANAGEABLE: Role[] = ["gestor", "morador", "porteiro"];
-const ROLE_VALUES: Role[] = ["administrador", "gestor", "financeiro", "morador", "porteiro"];
+const GESTOR_MANAGEABLE: Role[] = ["gestor", "morador", "porteiro", "assistente"];
+const ROLE_VALUES: Role[] = ["administrador", "gestor", "financeiro", "morador", "porteiro", "assistente"];
 
 export function canManageUsers(actor: Session) {
   return can(actor.role, "users.manage");
@@ -117,6 +117,7 @@ const DEFAULT_TITLE: Record<Role, string> = {
   financeiro: "Gestor Financeiro do Condomínio",
   morador: "Morador",
   porteiro: "Portaria",
+  assistente: "Assistente Administrativa",
 };
 
 /**

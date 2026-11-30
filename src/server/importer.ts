@@ -57,7 +57,7 @@ const REFS: Partial<Record<CollectionName, [string, CollectionName][]>> = {
   visitChecks: [["visitId", "visits"]],
 };
 
-const ROLES = ["administrador", "gestor", "financeiro", "morador", "porteiro"];
+const ROLES = ["administrador", "gestor", "financeiro", "morador", "porteiro", "assistente"];
 /** Valores aceites pelas colunas ENUM (ex.: tipologias exclusivamente T2 e Duplex). */
 const ENUMS: Partial<Record<CollectionName, Record<string, string[]>>> = {
   apartments: { typology: ["T2", "Duplex"] },
