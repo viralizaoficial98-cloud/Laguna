@@ -2,11 +2,11 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { motion } from "framer-motion";
-import { ArrowLeft, Eye, EyeOff, Lock, LogIn, Mail, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Lock, LogIn, Mail, ShieldCheck, UserPlus } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -16,6 +16,14 @@ import { Logo } from "@/components/site/logo";
 import { AuthError, login } from "@/services/auth.service";
 import { useAuthStore } from "@/store/auth-store";
 import { roleLabels } from "@/data/users";
+import { RequestAccessForm } from "./request-access-form";
+import { cn } from "@/lib/utils";
+
+type Mode = "entrar" | "solicitar-acesso";
+const MODES: { id: Mode; label: string; icon: typeof LogIn }[] = [
+  { id: "entrar", label: "Entrar", icon: LogIn },
+  { id: "solicitar-acesso", label: "Solicitar acesso", icon: UserPlus },
+];
 
 const schema = z.object({
   email: z.email("Indique um email válido."),
@@ -29,6 +37,28 @@ export function LoginView() {
   const setSession = useAuthStore((s) => s.setSession);
   const [show, setShow] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // /login (Entrar, por omissão) ou /login?modo=solicitar-acesso — o endereço mantém-se /login
+  const [mode, setModeState] = useState<Mode>(params.get("modo") === "solicitar-acesso" ? "solicitar-acesso" : "entrar");
+  const tabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const setMode = (m: Mode, focus = false) => {
+    setModeState(m);
+    const sp = new URLSearchParams(params.toString());
+    if (m === "entrar") sp.delete("modo");
+    else sp.set("modo", m);
+    const q = sp.toString();
+    router.replace(`/login${q ? `?${q}` : ""}`, { scroll: false });
+    if (focus) tabs.current[MODES.findIndex((x) => x.id === m)]?.focus();
+  };
+  const onTabKey = (e: React.KeyboardEvent, i: number) => {
+    const n = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      setMode(MODES[e.key === "Home" ? 0 : MODES.length - 1].id, true);
+    } else if (n) {
+      e.preventDefault();
+      setMode(MODES[(i + n + MODES.length) % MODES.length].id, true);
+    }
+  };
   const {
     register,
     handleSubmit,
@@ -77,6 +107,38 @@ export function LoginView() {
         <div className="flex flex-1 items-center justify-center px-5 pb-10 sm:px-10">
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }} className="w-full max-w-md">
             <Logo className="mb-10 h-11 lg:hidden" href={null} />
+            <div role="tablist" aria-label="Área restrita de moradores" className="mb-8 grid grid-cols-2 gap-1 rounded-2xl bg-graphite-100 p-1">
+              {MODES.map((m, i) => (
+                <button
+                  key={m.id}
+                  ref={(el) => {
+                    tabs.current[i] = el;
+                  }}
+                  type="button"
+                  role="tab"
+                  id={`tab-${m.id}`}
+                  aria-selected={mode === m.id}
+                  aria-controls={`panel-${m.id}`}
+                  tabIndex={mode === m.id ? 0 : -1}
+                  onClick={() => setMode(m.id)}
+                  onKeyDown={(e) => onTabKey(e, i)}
+                  className={cn(
+                    "flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-500 focus-visible:ring-offset-2",
+                    mode === m.id ? "bg-white text-navy-900 shadow-soft" : "text-graphite-600 hover:text-navy-900",
+                  )}
+                >
+                  <m.icon className="h-4 w-4" /> {m.label}
+                </button>
+              ))}
+            </div>
+
+            {mode === "solicitar-acesso" ? (
+              <div role="tabpanel" id="panel-solicitar-acesso" aria-labelledby="tab-solicitar-acesso">
+                <h2 className="font-display text-4xl text-navy-900">Solicitar acesso</h2>
+                <RequestAccessForm onBackToLogin={() => setMode("entrar", true)} />
+              </div>
+            ) : (
+            <div role="tabpanel" id="panel-entrar" aria-labelledby="tab-entrar">
             <h2 className="font-display text-4xl text-navy-900">Entrar</h2>
             <p className="mt-2 text-sm text-graphite-500">Aceda à sua área reservada do Residencial Laguna.</p>
 
@@ -114,8 +176,16 @@ export function LoginView() {
 
             <p className="mt-10 flex items-start gap-2 rounded-2xl border border-graphite-100 bg-graphite-50 p-4 text-xs leading-relaxed text-graphite-600">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-navy-700" />
-              As contas são criadas pela gestão do condomínio. Recebeu uma ligação de activação? Abra-a para definir a sua palavra-passe.
+              <span>
+                Ainda não tem conta?{" "}
+                <button type="button" className="font-medium text-navy-700 underline" onClick={() => setMode("solicitar-acesso", true)}>
+                  Solicite o acesso
+                </button>
+                . Recebeu uma ligação de activação? Abra-a para definir a sua palavra-passe.
+              </span>
             </p>
+            </div>
+            )}
           </motion.div>
         </div>
       </div>

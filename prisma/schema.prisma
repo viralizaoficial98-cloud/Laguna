@@ -1162,3 +1162,51 @@ model ScheduledRun {
   @@index([job, startedAt])
   @@map("scheduled_runs")
 }
+
+// ————————————————————————— Pedidos de acesso (auto-cadastro com aprovação) —————————————————————————
+
+/// Pedido de acesso submetido na página pública (/login → "Solicitar acesso"). Não dá acesso a nada até
+/// ser aprovado pela gestão (cria/associa morador, vínculo e conta de Morador, e envia o convite).
+model AccessRequest {
+  id            String    @id @db.VarChar(64)
+  name          String    @db.VarChar(160)
+  email         String    @db.VarChar(190)
+  phone         String    @db.VarChar(40)
+  block         String    @db.VarChar(4)
+  number        String    @db.VarChar(8)
+  /// fracção do cadastro (associada automaticamente se existir, ou pelo gestor)
+  apartmentId   String?   @db.VarChar(64)
+  /// proprietario | inquilino
+  relation      String    @db.VarChar(12)
+  notes         String?   @db.Text
+  /// pendente | aprovado | rejeitado
+  status        String    @db.VarChar(12)
+  /// e-mail|bloco|número enquanto pendente (único → sem pedidos pendentes duplicados); nulo após a decisão
+  pendingKey    String?   @unique @db.VarChar(220)
+  /// chave do envio do formulário (duplo clique / reenvio)
+  clientKey     String?   @unique @db.VarChar(64)
+  /// dados originais, tal como submetidos (as correcções do gestor ficam no histórico)
+  submitted     String    @db.Text
+  ip            String?   @db.VarChar(64)
+  createdAt     DateTime  @default(now()) @db.DateTime(3)
+  updatedAt     DateTime  @updatedAt @db.DateTime(3)
+  reviewedBy    String?   @db.VarChar(160)
+  reviewedById  String?   @db.VarChar(64)
+  reviewedAt    DateTime? @db.DateTime(3)
+  rejectReason  String?   @db.Text
+  residentId    String?   @db.VarChar(64)
+  partyId       String?   @db.VarChar(64)
+  userId        String?   @db.VarChar(64)
+  /// nao_enviado | enviado | falhou | nao_configurado | activada
+  inviteStatus  String?   @db.VarChar(20)
+  inviteSentAt  DateTime? @db.DateTime(3)
+  inviteError   String?   @db.VarChar(500)
+  /// último erro ao aprovar (o pedido continua pendente para resolução)
+  lastError     String?   @db.VarChar(500)
+  history       String?   @db.LongText
+
+  @@index([status, createdAt])
+  @@index([email])
+  @@index([ip, createdAt])
+  @@map("access_requests")
+}

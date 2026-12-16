@@ -48,6 +48,7 @@ import {
   Tags,
   IdCard,
   Sheet,
+  UserCheck,
   type LucideIcon,
 } from "lucide-react";
 import type { Role } from "@/types";
@@ -108,6 +109,7 @@ export const appNavigation: AppNavGroup[] = [
     label: "Gestão",
     items: [
       { href: "/painel/apartamentos", label: "Blocos e apartamentos", icon: Building2, roles: ADM },
+      { href: "/painel/pedidos-acesso", label: "Pedidos de acesso", icon: UserCheck, roles: ADM },
       { href: "/painel/fraccoes", label: "Fracções", icon: Building, roles: ["administrador", "financeiro"] },
       { href: "/painel/proprietarios", label: "Proprietários", icon: KeySquare, roles: ADM },
       { href: "/painel/inquilinos", label: "Moradores e inquilinos", icon: ContactRound, roles: ADM },
@@ -198,7 +200,9 @@ export const gestorNavigation: AppNavGroup[] = [
   {
     label: "Gestão do Condomínio",
     items: [
+      { href: "/painel/pedidos-acesso", label: "Pedidos de acesso", icon: UserCheck, roles: G },
       { href: "/painel/fraccoes", label: "Fracções", icon: Building, roles: G },
+      { href: "/painel/apartamentos", label: "Blocos e apartamentos", icon: Building2, roles: G },
       { href: "/painel/proprietarios", label: "Proprietários", icon: KeySquare, roles: G },
       { href: "/painel/inquilinos", label: "Moradores e inquilinos", icon: ContactRound, roles: G },
       { href: "/painel/moradores", label: "Cadastro de moradores", icon: Users, roles: G },
