@@ -1,6 +1,7 @@
 import { assertSameOrigin, requireSession } from "@/server/auth";
 import { ActionError } from "@/server/errors";
 import { getMySignature, revokeSignature, updateSignatureLabels, uploadSignature } from "@/server/mgmt/signature";
+import { setSignatureUses } from "@/server/mgmt/document-signatures";
 import { handle, json, readJson } from "@/server/http";
 
 export async function GET(req: Request) {
@@ -24,7 +25,9 @@ export async function PATCH(req: Request) {
   return handle(async () => {
     assertSameOrigin(req);
     const { session } = await requireSession(req);
-    const b = await readJson<{ displayName: string; title: string }>(req, 5_000);
+    const b = await readJson<{ displayName?: string; title?: string; uses?: { receipts?: boolean; circulars?: boolean } }>(req, 5_000);
+    // autorização de uso da assinatura gráfica (recibos / circulares)
+    if (b.uses) return json(await setSignatureUses(session, { receipts: b.uses.receipts === undefined ? undefined : !!b.uses.receipts, circulars: b.uses.circulars === undefined ? undefined : !!b.uses.circulars }));
     return json(await updateSignatureLabels(session, b.displayName ?? "", b.title ?? ""));
   });
 }

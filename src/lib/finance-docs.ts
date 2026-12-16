@@ -3,7 +3,9 @@
 /**
  * Documentos financeiros em PDF A4 (jsPDF): recibo, extracto de conta corrente e
  * "Declaração de Regularização e Autorização Administrativa de Saída".
- * Não reproduz assinaturas nem carimbos — é reservado espaço para assinatura.
+ * O recibo pode incluir a ASSINATURA GRÁFICA (imagem) do responsável autorizado, configurada em
+ * "Assinatura electrónica" — não é uma assinatura digital com certificado. Sem assinatura gráfica,
+ * fica reservado o espaço para assinatura manual. Os outros documentos não reproduzem assinaturas.
  */
 import type { AccountSummary } from "@/lib/account";
 import { siteConfig } from "@/config/site";
@@ -81,7 +83,14 @@ function kv(doc: Doc, y: number, rows: [string, string][], col = 55) {
   return y + rows.length * 6.5 + 4;
 }
 
-function signature(doc: Doc, y: number, title: string, name: string) {
+/** Assinatura gráfica aplicada a um documento (imagem PNG em data URL + nome e cargo do titular). */
+export interface GraphicSignature {
+  image: string;
+  name: string;
+  title: string;
+}
+
+function signature(doc: Doc, y: number, title: string, name: string, graphic?: GraphicSignature | null) {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10.5);
   doc.setTextColor(25, 25, 25);
@@ -92,13 +101,32 @@ function signature(doc: Doc, y: number, title: string, name: string) {
   doc.setLineDashPattern([1.2, 1.2], 0);
   doc.roundedRect(x - 5, y + 15, 70, 24, 2, 2, "S");
   doc.setLineDashPattern([], 0);
-  doc.setFontSize(7.5);
-  doc.setTextColor(150, 150, 150);
-  doc.text("Assinatura do responsável autorizado", x + 30, y + 28, { align: "center" });
+  if (graphic) {
+    const props = doc.getImageProperties(graphic.image);
+    const maxW = 64;
+    const maxH = 20;
+    const k = Math.min(maxW / props.width, maxH / props.height);
+    const w = props.width * k;
+    const h = props.height * k;
+    doc.addImage(graphic.image, "PNG", x + 30 - w / 2, y + 17 + (maxH - h) / 2, w, h);
+    doc.setFontSize(6.5);
+    doc.setTextColor(150, 150, 150);
+    doc.text("Assinatura gráfica", x + 30, y + 42.5, { align: "center" });
+  } else {
+    doc.setFontSize(7.5);
+    doc.setTextColor(150, 150, 150);
+    doc.text("Assinatura do responsável autorizado", x + 30, y + 28, { align: "center" });
+  }
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10.5);
   doc.setTextColor(...NAVY);
-  doc.text(name, x + 30, y + 46, { align: "center" });
+  doc.text(graphic ? graphic.name : name, x + 30, y + (graphic ? 47 : 46), { align: "center" });
+  if (graphic) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(90, 90, 90);
+    doc.text(graphic.title, x + 30, y + 52, { align: "center" });
+  }
 }
 
 export interface ReceiptData {
@@ -116,10 +144,23 @@ export interface ReceiptData {
   /** Perfil de quem validou (ex.: "Gestor Operacional"). */
   validatedRole?: string;
   validatedAt: string;
+  /** assinatura gráfica da versão emitida (ou da pré-visualização) */
+  signature?: GraphicSignature | null;
 }
 
 /** Recibo emitido após confirmação do pagamento. */
 export async function downloadReceipt(r: ReceiptData) {
+  const doc = await buildReceipt(r);
+  doc.save(`Recibo_${r.receiptNumber}.pdf`);
+}
+
+/** Pré-visualização do recibo (URL de objecto do PDF — o mesmo documento que é descarregado). */
+export async function receiptPdfUrl(r: ReceiptData) {
+  const doc = await buildReceipt(r);
+  return URL.createObjectURL(doc.output("blob"));
+}
+
+async function buildReceipt(r: ReceiptData) {
   const { doc, y } = await newDoc("Recibo de pagamento", `Recibo N.º ${r.receiptNumber}`);
   let yy = kv(doc, y, [
     ["Recebemos de", r.payer],
@@ -142,9 +183,10 @@ export async function downloadReceipt(r: ReceiptData) {
   doc.setTextColor(...NAVY);
   doc.text(kz(r.amount), W - M - 4, yy + 10.5, { align: "right" });
   yy += 30;
-  signature(doc, yy, r.validatedRole ?? "Gestor Financeiro", r.validatedBy);
+  signature(doc, yy, r.signature ? "O responsável autorizado" : (r.validatedRole ?? "Gestor Financeiro"), r.validatedBy, r.signature);
   footer(doc);
-  doc.save(`Recibo_${r.receiptNumber}.pdf`);
+  doc.setProperties({ title: `Recibo N.º ${r.receiptNumber}`, creator: "Portal Residencial Laguna" });
+  return doc;
 }
 
 /** Extracto de conta corrente (fracção / processo). */

@@ -17,7 +17,7 @@ import { DataTable } from "@/components/ui/data-table";
 import { StatusBadge } from "@/components/ui/status-badge";
 
 interface SigResp {
-  active: { id: string; fileId: string; displayName: string; title: string; createdAt: string } | null;
+  active: { id: string; fileId: string; displayName: string; title: string; createdAt: string; useForReceipts?: boolean; useForCirculars?: boolean } | null;
   history: { id: string; displayName: string; title: string; active: boolean; createdAt: string; revokedAt: string | null }[];
   signed: { id: string; number: string; typeCode: string; subjectName: string; status: string; signedAt: string | null }[];
   provider: string;
@@ -74,6 +74,39 @@ export default function AssinaturaPage() {
               </div>
             ) : (
               <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Ainda não carregou a sua assinatura — é necessária para assinar declarações.</p>
+            )}
+            {data?.active && (
+              <fieldset className="rounded-xl border border-graphite-100 p-3 text-sm" data-testid="signature-uses">
+                <legend className="px-1 text-xs font-semibold text-graphite-700">Utilização da assinatura gráfica</legend>
+                <p className="mb-2 text-xs text-graphite-500">
+                  É uma imagem da sua assinatura (assinatura gráfica), não uma assinatura digital com certificado. Autorize em que documentos pode ser aplicada; quem emite o documento escolhe entre as assinaturas autorizadas.
+                </p>
+                {(
+                  [
+                    ["receipts", "Recibos de pagamento", data.active.useForReceipts],
+                    ["circulars", "Circulares", data.active.useForCirculars],
+                  ] as const
+                ).map(([k, label, on]) => (
+                  <label key={k} className="flex items-center gap-2 py-1">
+                    <input
+                      type="checkbox"
+                      name={`use-${k}`}
+                      checked={!!on}
+                      onChange={async (e) => {
+                        try {
+                          await apiJson("/api/signature", { method: "PATCH", json: { uses: { [k]: e.target.checked } } });
+                          toast.success(e.target.checked ? `Assinatura gráfica autorizada em: ${label}` : `Autorização retirada: ${label}`);
+                          reload();
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : "Erro");
+                        }
+                      }}
+                    />
+                    {label}
+                  </label>
+                ))}
+                <p className="mt-1 text-xs text-graphite-500">Os documentos já emitidos mantêm a assinatura com que foram emitidos. Ao substituir ou revogar a imagem, as autorizações têm de ser dadas de novo.</p>
+              </fieldset>
             )}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Nome apresentado">

@@ -138,6 +138,7 @@ pagamentos, etc.). Devem ser validados e substituídos pelos dados reais à medi
 | `BASE_URL=… npm run test:api` | API contra um servidor e uma base de dados **de teste** (login, perfis, utilizadores, concorrência, ficheiros, reservas, desocupação, auditoria) |
 | `npm run test:despesas-unit` | despesas por família/competência, mapas mensal/trimestral, folhas (conferência), permissões e projecção (sem base de dados) |
 | `BASE_URL=… npm run test:despesas` | fornecedor habitual/ocasional, Fevereiro pago em Março, trimestral = soma dos meses, folhas das três equipas, vínculo do pagamento sem dupla contagem, acessos (gestor, colaboradora, financeiro, morador, portaria, anónimo) |
+| `npm run test:fase2-unit` / `BASE_URL=… npm run test:fase2` | fase 2 (Luanda, indicadores, quotas elegíveis, reservas, assinatura gráfica, lembretes com SMTP falso, emissão automática, notificações) |
 | `BASE_URL=… XLSX_DIR=… npm run test:gestao` | gestão do Nelson: permissões, proprietários/inquilinos, pagamento presencial, despesas/fornecedores, assinatura, declarações (pedido → assinatura → verificação), importação Excel (pré-visualização, cópia de segurança, idempotência, preservação dos dados), receitas. `XLSX_DIR` (opcional) aponta para os três ficheiros Excel, que não estão no repositório |
 
 ## Despesas, mapas e Gestão de Pessoal (fase 1)
@@ -152,3 +153,17 @@ Migração `20261130000000_despesas_mapas_pessoal` (apenas adiciona colunas, tab
 - `src/server/mgmt/staff.ts` — trabalhadores, folhas, validação, vínculo do pagamento em Despesas.
 - APIs: `/api/expenses/map`, `/api/expenses/quarter` (`format=csv`), `/api/staff/teams`, `/api/staff/workers[/:id]`,
   `/api/payroll[/:id]`, `/api/payroll/:id/status|expense|export`, `/api/payroll/linkable-expenses`.
+
+## Fase 2 (assinatura gráfica, lembretes, emissão automática, notificações)
+
+Migração `20261216000000_assinaturas_lembretes_emissao` (apenas aditiva): `signatures.useForReceipts/useForCirculars`,
+`payments.receiptSignature`, `circulars.signature`, tabelas `quota_reminders` e `scheduled_runs`; marca os recibos já
+emitidos como versão anterior. Detalhe, auditoria dos dashboards e procedimentos: [FASE2-CORRECCOES.md](FASE2-CORRECCOES.md).
+
+- `src/domain/finance-indicators.ts` — indicadores de despesa únicos dos dashboards.
+- `src/server/mgmt/document-signatures.ts` — assinatura gráfica em recibos e circulares (APIs `/api/receipts/:id`,
+  `/api/circulars/:id/signature`, `/api/signatures/available`, `/api/signatures/:id/image`).
+- `src/server/mgmt/reminders.ts` — lembretes (`/api/reminders`).
+- `src/server/jobs/quota-emission.ts` + `scripts/emit-due-quotas.ts` + `src/instrumentation.ts` — emissão automática
+  (`/api/quotas/emission`).
+- `publicationNotifications` (motor) — notificações de circulares e comunicados, deduplicadas pelo identificador.

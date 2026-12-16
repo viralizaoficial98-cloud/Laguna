@@ -12,7 +12,7 @@ import { appUrl } from "../auth";
 import { loadState } from "../state";
 import { computeAccount } from "@/lib/account";
 import { siteConfig } from "@/config/site";
-import { formatLongDatePT } from "@/lib/utils";
+import { formatLongDatePT, currentYear } from "@/lib/utils";
 import { auditLog, isoDate, mid, normalizeName, notify, requirePerm, withWrite } from "./common";
 import { buildDeclarationPdf } from "./declaration-pdf";
 import { imageSignatureProvider, loadActiveSignatureImage } from "./signature";
@@ -97,7 +97,7 @@ const hist = (h: string | null | undefined): Hist[] => (h ? JSON.parse(h) : []);
 const push = (h: string, e: Omit<Hist, "at">) => JSON.stringify([...hist(h), { ...e, at: new Date().toISOString() }]);
 
 async function nextNumber(tx: Tx) {
-  const year = new Date().getFullYear();
+  const year = currentYear();
   const n = await tx.declaration.count({ where: { number: { startsWith: `DEC-${year}-` } } });
   return `DEC-${year}-${String(n + 1).padStart(4, "0")}`;
 }

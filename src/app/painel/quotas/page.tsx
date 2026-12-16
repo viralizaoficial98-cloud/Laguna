@@ -7,7 +7,9 @@ import { useDemoStore } from "@/store/demo-store";
 import { useSession } from "@/hooks/use-session";
 import { can } from "@/config/permissions";
 import { CURRENT_PERIOD } from "@/hooks/use-finance";
-import { formatDate, formatKz, formatQuarter, nextQuarter } from "@/lib/utils";
+import { formatDate, formatDateTime, formatKz, formatQuarter, nextQuarter } from "@/lib/utils";
+import { useApi } from "@/hooks/use-api";
+import { apiJson } from "@/lib/api-client";
 import { quotaDueDate } from "@/data/management";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -88,6 +90,8 @@ export default function QuotasPage() {
           )
         }
       />
+
+      {canManage && <EmissionStatus />}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <Card>
@@ -186,5 +190,68 @@ export default function QuotasPage() {
         }}
       />
     </>
+  );
+}
+
+interface EmissionRun {
+  id: number;
+  trigger: string;
+  status: string;
+  periods?: string | null;
+  created: number;
+  message?: string | null;
+  startedAt: string;
+  finishedAt?: string;
+}
+
+/** Emissão automática na viragem do trimestre (hora de Luanda): estado e recuperação manual autorizada. */
+function EmissionStatus() {
+  const { data, reload } = useApi<{ current: string; emittedCurrent: boolean; next: string; automatic: boolean; runs: EmissionRun[] }>("/api/quotas/emission");
+  const refresh = useDemoStore((s) => s.refresh);
+  const [busy, setBusy] = useState(false);
+  const last = data?.runs[0];
+  const label: Record<string, string> = { ok: "Concluída", sem_alteracoes: "Sem quotas em falta", erro: "Erro", em_curso: "Em curso" };
+  return (
+    <Card className="mb-6" data-testid="emission-status">
+      <CardHeader
+        title="Emissão automática"
+        description={data ? `Trimestre corrente em Luanda: ${formatQuarter(data.current)} — ${data.emittedCurrent ? "quotas emitidas" : "quotas por emitir"} · próximo: ${formatQuarter(data.next)} (emitido automaticamente na viragem)` : "A carregar…"}
+        action={
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            loading={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const r = await apiJson<EmissionRun>("/api/quotas/emission", { method: "POST" });
+                if (r.status === "erro") toast.error("A emissão falhou", { description: r.message ?? "" });
+                else toast.success(r.created ? `${r.created} quota(s) emitida(s)` : "Nenhuma quota em falta", { description: r.message ?? "" });
+                reload();
+                void refresh(true);
+              } catch (e) {
+                toast.error(e instanceof Error ? e.message : "Erro");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Executar agora (recuperação)
+          </Button>
+        }
+      />
+      <CardBody className="text-sm">
+        {last ? (
+          <p>
+            Última execução: <strong>{formatDateTime(last.startedAt)}</strong> ({last.trigger}) — <Badge tone={last.status === "erro" ? "danger" : last.status === "ok" ? "success" : "neutral"}>{label[last.status] ?? last.status}</Badge>{" "}
+            {last.message && <span className="text-graphite-600">{last.message}</span>}
+          </p>
+        ) : (
+          <p className="text-graphite-500">Ainda não há execuções registadas. Configure o agendamento do servidor (ver documentação) ou use “Executar agora”.</p>
+        )}
+        {data && !data.automatic && <p className="mt-1 text-xs text-amber-700">Agendamento interno desactivado (QUOTA_AUTO_EMISSION=off) — a emissão depende do cron do servidor.</p>}
+      </CardBody>
+    </Card>
   );
 }

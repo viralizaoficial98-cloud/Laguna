@@ -9,7 +9,7 @@ import { useSession } from "@/hooks/use-session";
 import { can } from "@/config/permissions";
 import { apiJson } from "@/lib/api-client";
 import { downloadXlsx } from "@/lib/excel-export";
-import { cn, formatKz } from "@/lib/utils";
+import { cn, formatKz, currentYear } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button, buttonClass } from "@/components/ui/button";
@@ -56,7 +56,7 @@ const KIND: Record<string, string> = { receita: "Receitas", despesa: "Despesas",
 export default function OrcamentoPage() {
   const session = useSession();
   const manage = can(session?.role, "budget.manage");
-  const [year, setYear] = useState(new Date().getFullYear());
+  const [year, setYear] = useState(currentYear());
   const { data, reload } = useApi<BudgetResp>(`/api/budget?year=${year}`);
   const [view, setView] = useState<"anual" | "trimestral" | "mensal">("anual");
   const [kind, setKind] = useState<"todas" | "receita" | "despesa" | "fundo">("todas");
@@ -117,7 +117,7 @@ export default function OrcamentoPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Select value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Ano" className="w-28">
-              {Array.from(new Set([...(data?.years ?? []), year, new Date().getFullYear()]))
+              {Array.from(new Set([...(data?.years ?? []), year, currentYear()]))
                 .sort()
                 .map((y) => (
                   <option key={y} value={y}>

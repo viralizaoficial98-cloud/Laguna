@@ -15,6 +15,10 @@ import { siteConfig } from "@/config/site";
 import { todayISO, uid } from "@/lib/utils";
 import { circularNumber, nextCircularSequence, recipientSummary } from "@/lib/circular";
 import { downloadCircularPdf } from "@/lib/circular-pdf";
+import { applyCircularSignature, CircularSignatureField, useCircularSignature, waitForSync, type AvailableSignature } from "@/components/app/widgets/circular-signature";
+import { pngDataUrl } from "@/components/app/widgets/receipt-actions";
+import { useApi } from "@/hooks/use-api";
+import { can } from "@/config/permissions";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardBody } from "@/components/ui/card";
 import { Button, buttonClass } from "@/components/ui/button";
@@ -41,6 +45,16 @@ export default function CircularEditorPage() {
   const existing = circulars.find((c) => c.id === params.get("id"));
   const [view, setView] = useState<"editar" | "preview">("editar");
   const [recipients, setRecipients] = useState<CircularRecipients>(existing?.recipients ?? { mode: "todos", blocks: {}, listInBody: true });
+  // assinatura gráfica (cadastro de "Assinatura electrónica"): aplicada no servidor, fixa após a publicação
+  const sig = useCircularSignature(existing?.id);
+  const appliedSig = sig.info?.signature?.signatureId ?? "";
+  const [sigChoice, setSigChoice] = useState<string | null>(null);
+  const chosenSig = sigChoice ?? appliedSig;
+  const { data: available } = useApi<{ signatures: AvailableSignature[] }>(can(session?.role, "circulars.issue") ? "/api/signatures/available?use=circulars" : null);
+  const chosenInfo = available?.signatures.find((x) => x.id === chosenSig);
+  const previewSignature = chosenSig ? (chosenSig === appliedSig ? sig.view : chosenInfo ? { src: `/api/signatures/${chosenSig}/image?use=circulars`, name: chosenInfo.displayName, title: chosenInfo.title } : null) : null;
+  const published = existing?.status === "publicada" || existing?.status === "arquivada";
+  const [busy, setBusy] = useState(false);
 
   const {
     register,
@@ -94,22 +108,39 @@ export default function CircularEditorPage() {
   };
 
   const save = (status: Circular["status"]) =>
-    handleSubmit((d) => {
+    handleSubmit(async (d) => {
       const c = build(d, status);
-      if (!c) return;
+      if (!c || busy) return;
+      setBusy(true);
       try {
-        saveCircular(c);
-        toast.success(status === "publicada" ? `Circular ${c.number} publicada para os moradores` : `Rascunho ${c.number} guardado`);
+        const sigChanged = !published && chosenSig !== appliedSig;
+        if (sigChanged) {
+          // 1) gravar o rascunho, 2) aplicar a assinatura no servidor, 3) publicar (se pedido)
+          saveCircular({ ...c, status: "rascunho", publishedAt: existing?.publishedAt });
+          await waitForSync();
+          await applyCircularSignature(c.id, chosenSig || null);
+          if (status === "publicada") {
+            saveCircular(c);
+            await waitForSync();
+          }
+        } else {
+          saveCircular(c);
+        }
+        toast.success(status === "publicada" ? `Circular ${c.number} publicada para os moradores${chosenSig ? " (com assinatura gráfica)" : ""}` : `Rascunho ${c.number} guardado`);
         router.push(`/painel/circulares/ver?id=${c.id}`);
       } catch (e) {
         toast.error((e as Error).message);
+      } finally {
+        setBusy(false);
       }
     })();
 
   const pdf = () =>
     handleSubmit(async (d) => {
       const c = build(d, existing?.status === "publicada" ? "publicada" : "rascunho");
-      if (c) await downloadCircularPdf(c);
+      if (!c) return;
+      const image = previewSignature ? await pngDataUrl(previewSignature.src) : null;
+      await downloadCircularPdf(c, image && previewSignature ? { image, name: previewSignature.name, title: previewSignature.title } : null);
     })();
 
   const preview = (
@@ -125,6 +156,7 @@ export default function CircularEditorPage() {
           recipients,
           status: existing?.status === "publicada" ? "publicada" : "rascunho",
         }}
+        signature={previewSignature}
       />
     </div>
   );
@@ -143,10 +175,10 @@ export default function CircularEditorPage() {
             <Button variant="outline" onClick={pdf}>
               <Download className="h-4 w-4" /> PDF
             </Button>
-            <Button variant="outline" onClick={() => save("rascunho")}>
+            <Button variant="outline" onClick={() => save("rascunho")} disabled={busy}>
               <Save className="h-4 w-4" /> Guardar rascunho
             </Button>
-            <Button onClick={() => save("publicada")}>
+            <Button onClick={() => save("publicada")} disabled={busy} loading={busy}>
               <Send className="h-4 w-4" /> Publicar
             </Button>
           </>
@@ -177,9 +209,13 @@ export default function CircularEditorPage() {
               <Field label="Texto final (opcional)" hint="Aparece depois da lista de blocos e apartamentos." className="sm:col-span-2">
                 <Textarea rows={3} {...register("closing")} />
               </Field>
-              <div className="rounded-xl bg-graphite-50 p-3 text-xs text-graphite-600 sm:col-span-2">
-                Assinatura: <strong>{session?.role === "gestor" ? "O Gestor Operacional" : siteConfig.administrator.signatureTitle} — {session?.name ?? siteConfig.administrator.name}</strong>. É reservado espaço para assinatura e carimbo;
-                a assinatura digital só será aplicada quando estiver configurada e autorizada.
+              <div className="sm:col-span-2">
+                <CircularSignatureField
+                  value={chosenSig}
+                  onChange={setSigChoice}
+                  disabled={published}
+                  note={published ? "Circular publicada: a versão publicada e a respectiva assinatura são preservadas." : "Imagem da assinatura (não é uma assinatura digital com certificado). Aplicada ao guardar ou publicar; fica fixa após a publicação."}
+                />
               </div>
             </form>
           </CardBody>

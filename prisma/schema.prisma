@@ -336,6 +336,8 @@ model Payment {
   /// chave anti-duplicação do formulário (reenvio / clique repetido)
   clientKey       String?       @unique @db.VarChar(64)
   submittedBy     String?       @db.VarChar(160)
+  /// versão emitida do recibo (JSON: signatureId|null, nome, cargo, emitido em/por). Fixada na 1.ª emissão.
+  receiptSignature String?      @db.Text
 
   quota     Quota     @relation(fields: [quotaId], references: [id], onDelete: Restrict)
   apartment Apartment @relation(fields: [apartmentId], references: [id], onDelete: Restrict)
@@ -548,6 +550,8 @@ model Circular {
   authorTitle String   @db.VarChar(160)
   publishedAt DateTime? @db.DateTime(3)
   updatedAt   DateTime @db.DateTime(3)
+  /// assinatura gráfica aplicada (JSON: signatureId, nome, cargo, quem aplicou, quando) — fixa após a publicação
+  signature   String?  @db.Text
 
   @@unique([year, sequence])
   @@map("circulars")
@@ -897,6 +901,10 @@ model Signature {
   active      Boolean
   createdAt   DateTime  @default(now()) @db.DateTime(3)
   revokedAt   DateTime? @db.DateTime(3)
+  /// autorização do titular para aplicar esta assinatura gráfica nos recibos de pagamento
+  useForReceipts  Boolean @default(false)
+  /// autorização do titular para aplicar esta assinatura gráfica nas circulares
+  useForCirculars Boolean @default(false)
 
   @@index([userId])
   @@map("signatures")
@@ -1103,4 +1111,54 @@ model PayrollLine {
 
   @@unique([sheetId, workerId])
   @@map("payroll_lines")
+}
+
+// ————————————————————————— Lembretes de quotas —————————————————————————
+
+/// Lembrete de quota em atraso/pendente: canal portal (notificação) + email (quando configurado).
+model QuotaReminder {
+  id           String    @id @db.VarChar(64)
+  /// chave do pedido (duplo clique / reenvio do mesmo pedido)
+  clientKey    String    @unique @db.VarChar(64)
+  quotaId      String    @db.VarChar(64)
+  apartmentId  String    @db.VarChar(64)
+  residentId   String?   @db.VarChar(64)
+  /// destinatário (email) no momento do envio
+  recipient    String?   @db.VarChar(190)
+  amount       Decimal   @db.Decimal(14, 2)
+  /// enviado | em_fila | falhou | sem_contacto | nao_configurado
+  emailStatus  String    @db.VarChar(20)
+  /// notificação no portal criada (id) — nula se a fracção não tiver morador
+  notificationId String? @db.VarChar(80)
+  attempts     Int       @default(0)
+  lastError    String?   @db.VarChar(500)
+  requestedBy  String    @db.VarChar(160)
+  createdAt    DateTime  @default(now()) @db.DateTime(3)
+  sentAt       DateTime? @db.DateTime(3)
+  nextAttemptAt DateTime? @db.DateTime(3)
+
+  @@index([quotaId, createdAt])
+  @@index([emailStatus, nextAttemptAt])
+  @@map("quota_reminders")
+}
+
+// ————————————————————————— Execuções agendadas —————————————————————————
+
+/// Registo das execuções agendadas (ex.: emissão automática das quotas trimestrais).
+model ScheduledRun {
+  id         Int       @id @default(autoincrement())
+  job        String    @db.VarChar(60)
+  /// cron | interno | manual
+  trigger    String    @db.VarChar(20)
+  /// períodos tratados (ex.: "2027-T1")
+  periods    String?   @db.VarChar(255)
+  /// ok | sem_alteracoes | erro
+  status     String    @db.VarChar(20)
+  created    Int       @default(0)
+  message    String?   @db.Text
+  startedAt  DateTime  @db.DateTime(3)
+  finishedAt DateTime? @db.DateTime(3)
+
+  @@index([job, startedAt])
+  @@map("scheduled_runs")
 }

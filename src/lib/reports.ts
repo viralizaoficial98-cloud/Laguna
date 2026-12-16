@@ -37,7 +37,7 @@ export function financialReport(f: Finance, period: string, author: string): Rep
     ],
     summary: [
       `No período, foram emitidas quotas trimestrais no valor de ${formatKz(f.expected)}, das quais foram recebidos ${formatKz(f.received)} (taxa de cobrança de ${pct(f.collectionRate)}).`,
-      `As despesas operacionais totalizaram ${formatKz(f.expensesTotal)}${topExpense ? `, com maior peso em ${topExpense.label} (${formatKz(topExpense.value)})` : ""}.`,
+      `As despesas (líquido, por competência) totalizaram ${formatKz(f.expensesTotal)}${topExpense ? `, com maior peso em ${topExpense.label} (${formatKz(topExpense.value)})` : ""}.`,
       `A receita de reservas de salões confirmadas é de ${formatKz(f.reservationRevenue)}. O resultado financeiro (quotas recebidas + reservas − despesas) é de ${formatKz(f.result)}.`,
       `Dívidas vencidas: ${formatKz(f.overdue)} (${f.overdueCount} quotas, ${f.arrearsCount} apartamentos). Por cobrar no prazo: ${formatKz(f.pending)} (${f.pendingCount} quotas).`,
     ],

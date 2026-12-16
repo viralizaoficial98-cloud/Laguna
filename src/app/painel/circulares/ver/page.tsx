@@ -16,6 +16,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Modal } from "@/components/ui/modal";
 import { CircularDocument } from "@/components/app/widgets/circular-document";
+import { applyCircularSignature, CircularSignatureField, useCircularSignature } from "@/components/app/widgets/circular-signature";
 
 export default function VerCircularPage() {
   const params = useSearchParams();
@@ -25,6 +26,9 @@ export default function VerCircularPage() {
   const isStaff = can(session?.role, "circulars.issue");
   const viewAll = can(session?.role, "circulars.view_all");
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const sig = useCircularSignature(circular?.id);
+  const [sigChoice, setSigChoice] = useState<string | null>(null);
+  const graphic = async () => (sig.view ? { image: sig.view.src, name: sig.view.name, title: sig.view.title } : null);
 
   if (!circular || (!isStaff && (circular.status !== "publicada" || (!viewAll && !circularTargets(circular, apartment))))) {
     return (
@@ -42,7 +46,7 @@ export default function VerCircularPage() {
   }
 
   const openPdf = async () => {
-    const url = await circularPdfUrl(circular);
+    const url = await circularPdfUrl(circular, await graphic());
     setPdfUrl(url);
   };
   const closePdf = () => {
@@ -89,13 +93,37 @@ export default function VerCircularPage() {
           <Button size="sm" variant="outline" onClick={() => window.print()}>
             <Printer className="h-3.5 w-3.5" /> Imprimir
           </Button>
-          <Button size="sm" onClick={() => void downloadCircularPdf(circular)}>
+          <Button size="sm" onClick={async () => void downloadCircularPdf(circular, await graphic())}>
             <Download className="h-3.5 w-3.5" /> Descarregar PDF
           </Button>
         </div>
       </div>
+      {isStaff && sig.info?.canApply && (
+        <div className="no-print mb-4 grid gap-2 sm:max-w-xl">
+          <CircularSignatureField value={sigChoice ?? sig.info.signature?.signatureId ?? ""} onChange={setSigChoice} />
+          <div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={sigChoice === null}
+              onClick={async () => {
+                try {
+                  await applyCircularSignature(circular.id, sigChoice || null);
+                  toast.success(sigChoice ? "Assinatura gráfica aplicada à circular" : "Assinatura gráfica retirada");
+                  setSigChoice(null);
+                  sig.reload();
+                } catch (e) {
+                  toast.error((e as Error).message);
+                }
+              }}
+            >
+              Aplicar assinatura
+            </Button>
+          </div>
+        </div>
+      )}
       <div className="rounded-3xl bg-graphite-100 p-3 sm:p-8 print:bg-white print:p-0">
-        <CircularDocument circular={circular} />
+        <CircularDocument circular={circular} signature={sig.view} />
       </div>
       <Modal open={!!pdfUrl} onClose={closePdf} size="xl" title={`Circular N.º ${circular.number}`} description="PDF A4 gerado no browser">
         {pdfUrl && <iframe src={pdfUrl} title={`Circular ${circular.number}`} className="h-[75vh] w-full rounded-xl border border-graphite-100" />}

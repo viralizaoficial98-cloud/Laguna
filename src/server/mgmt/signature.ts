@@ -37,7 +37,7 @@ export async function getMySignature(sess: Session) {
     prisma.declaration.findMany({ where: { signedByUserId: sess.userId }, orderBy: { signedAt: "desc" }, take: 200 }),
   ]);
   return {
-    active: active ? { id: active.id, fileId: active.fileId, displayName: active.displayName, title: active.title, createdAt: active.createdAt.toISOString() } : null,
+    active: active ? { id: active.id, fileId: active.fileId, displayName: active.displayName, title: active.title, createdAt: active.createdAt.toISOString(), useForReceipts: active.useForReceipts, useForCirculars: active.useForCirculars } : null,
     history: history.map((h) => ({ id: h.id, displayName: h.displayName, title: h.title, active: h.active, createdAt: h.createdAt.toISOString(), revokedAt: h.revokedAt?.toISOString() ?? null })),
     signed: signed.map((d) => ({ id: d.id, number: d.number, typeCode: d.typeCode, subjectName: d.subjectName, apartmentId: d.apartmentId, status: d.status, signedAt: d.signedAt?.toISOString() ?? null })),
     provider: imageSignatureProvider.id,

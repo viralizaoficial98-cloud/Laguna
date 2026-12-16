@@ -17,7 +17,14 @@ function paragraphs(text?: string) {
  * Pré-visualização A4 da circular, fiel ao modelo oficial "CIRCULAR N.º 04/ADMLR/2025".
  * O PDF descarregável é gerado por src/lib/circular-pdf.ts com a mesma estrutura.
  */
-export function CircularDocument({ circular }: { circular: CircularDocData }) {
+/** Assinatura gráfica aplicada à circular (imagem + nome e cargo do titular). */
+export interface CircularSignatureView {
+  src: string;
+  name: string;
+  title: string;
+}
+
+export function CircularDocument({ circular, signature }: { circular: CircularDocData; signature?: CircularSignatureView | null }) {
   const list = circular.recipients.mode === "seleccao" && circular.recipients.listInBody ? recipientLines(circular.recipients) : [];
   return (
     <article
@@ -61,8 +68,17 @@ export function CircularDocument({ circular }: { circular: CircularDocData }) {
 
         <div className="ml-auto mr-[12%] w-[44%] pt-3 text-center">
           <p>{siteConfig.administrator.signatureTitle}</p>
-          <div className="mt-1 flex h-20 items-center justify-center rounded-md border border-dashed border-graphite-300 text-[10px] text-graphite-400">Espaço reservado para assinatura e carimbo</div>
-          <p className="mt-2 font-bold text-navy-900">{circular.author || siteConfig.administrator.name}</p>
+          {signature ? (
+            <div className="mt-1 flex h-20 flex-col items-center justify-center" data-testid="circular-signature">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={signature.src} alt={`Assinatura gráfica de ${signature.name}`} className="max-h-16 max-w-full object-contain" />
+              <span className="text-[8px] text-graphite-400">Assinatura gráfica</span>
+            </div>
+          ) : (
+            <div className="mt-1 flex h-20 items-center justify-center rounded-md border border-dashed border-graphite-300 text-[10px] text-graphite-400">Espaço reservado para assinatura e carimbo</div>
+          )}
+          <p className="mt-2 font-bold text-navy-900">{signature ? signature.name : circular.author || siteConfig.administrator.name}</p>
+          {signature && <p className="text-[11px] text-graphite-600">{signature.title}</p>}
         </div>
       </div>
 

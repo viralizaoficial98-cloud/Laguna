@@ -1,6 +1,7 @@
 "use client";
 
-import { Check, Download, FileText, X } from "lucide-react";
+import { ReceiptActions } from "./receipt-actions";
+import { Check, FileText, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { Payment } from "@/types";
@@ -116,31 +117,25 @@ export function ReviewPaymentModal({ payment, onClose }: { payment: Payment | nu
         </div>
       </div>
       {payment.status === "aprovado" && payment.receiptNumber && (
-        <Button
-          variant="outline"
+        <ReceiptActions
           className="mt-6"
-          onClick={() =>
-            import("@/lib/finance-docs").then((m) =>
-              m.downloadReceipt({
-                receiptNumber: payment.receiptNumber!,
-                payer: resident?.name ?? "—",
-                apartment: apt ? `Bloco ${apt.block} · ${apt.number}` : "—",
-                typology: quota?.typology,
-                description: quota?.description ?? "Quota do condomínio",
-                period: quota ? formatQuarter(quota.period) : undefined,
-                amount: payment.validatedAmount ?? payment.amount,
-                method: METHOD_LABELS[payment.method],
-                reference: payment.reference,
-                paidAt: payment.paidAt,
-                validatedBy: payment.reviewedBy ?? "—",
-                validatedRole: payment.reviewedByRole ? roleLabels[payment.reviewedByRole] : undefined,
-                validatedAt: payment.reviewedAt ?? payment.submittedAt,
-              }),
-            )
-          }
-        >
-          <Download className="h-4 w-4" /> Recibo PDF
-        </Button>
+          paymentId={payment.id}
+          data={{
+            receiptNumber: payment.receiptNumber,
+            payer: resident?.name ?? "—",
+            apartment: apt ? `Bloco ${apt.block} · ${apt.number}` : "—",
+            typology: quota?.typology,
+            description: quota?.description ?? "Quota do condomínio",
+            period: quota ? formatQuarter(quota.period) : undefined,
+            amount: payment.validatedAmount ?? payment.amount,
+            method: METHOD_LABELS[payment.method],
+            reference: payment.reference,
+            paidAt: payment.paidAt,
+            validatedBy: payment.reviewedBy ?? "—",
+            validatedRole: payment.reviewedByRole ? roleLabels[payment.reviewedByRole] : undefined,
+            validatedAt: payment.reviewedAt ?? payment.submittedAt,
+          }}
+        />
       )}
       {canReview && allowPartial && (
         <Field label="Valor validado (Kz)" className="mt-6" hint={`Deixe em branco para validar o valor submetido. Em dívida nesta quota: ${formatKz(remaining)}. Um valor inferior regista pagamento parcial.`}>

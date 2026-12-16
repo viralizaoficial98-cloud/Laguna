@@ -64,10 +64,31 @@ export function quarterMonths(period: string) {
   return QUARTER_MONTHS[parseQuarter(period).quarter - 1];
 }
 
-/** Trimestre de uma data ISO. */
+/**
+ * Fuso horário de referência do condomínio: o ano, o trimestre e as viragens de período (ex.: 31/12 → 01/01)
+ * são sempre calculados na hora de Luanda, independentemente do fuso do servidor ou do navegador.
+ */
+export const APP_TIME_ZONE = "Africa/Luanda";
+const luandaFmt = new Intl.DateTimeFormat("en-CA", { timeZone: APP_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+
+/** Componentes da data/hora em Luanda. */
+export function luandaParts(now: Date = new Date()) {
+  const p = Object.fromEntries(luandaFmt.formatToParts(now).map((x) => [x.type, x.value]));
+  return { year: Number(p.year), month: Number(p.month), day: Number(p.day), hour: Number(p.hour), minute: Number(p.minute), iso: `${p.year}-${p.month}-${p.day}` };
+}
+
+/** Ano corrente em Luanda. */
+export const currentYear = (now?: Date) => luandaParts(now).year;
+/** Trimestre corrente em Luanda (ex.: "2026-T4"). */
+export const currentQuarter = (now?: Date) => quarterOf(todayISO(now));
+
+/** Trimestre de uma data. Datas "AAAA-MM-DD…" são lidas como datas de calendário; instantes, na hora de Luanda. */
 export function quarterOf(date: string | Date) {
-  const d = typeof date === "string" ? new Date(date) : date;
-  return quarterKey(d.getFullYear(), Math.floor(d.getMonth() / 3) + 1);
+  if (typeof date === "string" && /^\d{4}-\d{2}/.test(date) && !/[T ]\d{2}:\d{2}.*(Z|[+-]\d{2}:?\d{2})$/.test(date)) {
+    return quarterKey(Number(date.slice(0, 4)), Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1);
+  }
+  const { year, month } = luandaParts(typeof date === "string" ? new Date(date) : date);
+  return quarterKey(year, Math.floor((month - 1) / 3) + 1);
 }
 
 export function nextQuarter(period: string) {
@@ -75,10 +96,9 @@ export function nextQuarter(period: string) {
   return quarter === 4 ? quarterKey(year + 1, 1) : quarterKey(year, quarter + 1);
 }
 
-/** Data ISO (YYYY-MM-DD) de hoje, no fuso local. */
-export function todayISO() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/** Data ISO (YYYY-MM-DD) de hoje em Luanda (Africa/Luanda). */
+export function todayISO(now?: Date) {
+  return luandaParts(now).iso;
 }
 
 /** "16 de Outubro de 2025" — formato usado nas circulares oficiais. */
