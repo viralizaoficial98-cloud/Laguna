@@ -30,14 +30,25 @@ Regra única (todos os cartões): origem = lançamentos de Despesas; montante = 
 sem competência: mês da data do registo); anuladas excluídas; pendentes/aprovadas/parciais contam no total e em "por pagar";
 manutenção = categorias Manutenção e Elevadores (a família define a categoria); despesas por classificar incluídas no total.
 
-| Cartão (ecrã) | Fórmula e filtros | Esperado (SQL) | Obtido | Antes |
-|---|---|---|---|---|
-| Despesas do mês (competência) — Dashboard Operacional | Σ líquido, competência = 12/2026; ajuda: pagas / por pagar / ano | 335 500 (pagas 228 000 · por pagar 107 500 · ano 76 170 930) | 335 500 (idem) | 350 000 — valor base pela data de pagamento/registo (incluía a despesa de Novembro paga em Dezembro, a pendente pela data e excluía o IVA) |
-| Despesas operacionais — Resumo financeiro | total − manutenção, T4/2026 | 6 761 000 | 6 761 000 | 6 733 000 (valor base) |
-| Despesas de manutenção — Resumo financeiro | Σ líquido Manutenção+Elevadores, T4/2026; Operações à parte | 657 500 (+ 1 812 000 de Operações fora do total) | 657 500 | 2 462 000 (650 000 base + 1 812 000 de tarefas de Operações) |
-| Despesas totais — Dashboard Executivo (antes "Despesas operacionais") | Σ líquido, T4/2026 | 7 418 500 → 7 419 500 após gravar +1 000 | 7 419 500 | 9 195 000 (base + Operações, com o rótulo errado) |
-| Saldo financeiro (Resumo, Executivo, Operacional) | cobrado + reservas − despesas pagas | 17 400 000 + 150 000 − 7 311 000 = 10 239 000 | 10 239 000 | subtraía também as despesas por pagar |
-| Actualização após gravar | despesa paga de 1 000 gravada com o painel aberto | operacionais 6 762 000 | 6 762 000 (≤ 15 s, sem recarregar) | — |
+Filtros comuns aos três cartões de despesa: período T4/2026 (Out–Dez); critério de data = competência (registos antigos sem
+competência: mês da data do registo); estados = todos excepto anulada (a anulada de 77 777 fica fora); montante = líquido.
+Todos os valores abaixo foram lidos **no mesmo momento** (estado A, antes de gravar a despesa de teste de 1 000 Kz).
+
+| Cartão (ecrã) | Fórmula e filtros | Subtotais (estado A) | Esperado (SQL) | Obtido | Antes |
+|---|---|---|---|---|---|
+| Despesas do mês (competência) — Dashboard Operacional | Σ líquido, competência = 12/2026; ajuda: pagas / por pagar / ano | 228 000 (limpeza, paga) + 107 500 (gerador, pendente) | 335 500 (pagas 228 000 · por pagar 107 500 · ano 76 170 930) | 335 500 (idem) | 350 000 — valor base pela data de pagamento/registo (incluía a despesa de Novembro paga em Dezembro, a pendente pela data e excluía o IVA) |
+| Despesas de manutenção — Resumo financeiro | Σ líquido das categorias Manutenção + Elevadores; tarefas de Operações à parte | 550 000 (elevadores, registo anterior) + 107 500 (gerador, pendente) | 657 500 (+ 1 812 000 de Operações fora do total) | 657 500 | 2 462 000 (650 000 base + 1 812 000 de tarefas de Operações) |
+| Despesas operacionais — Resumo financeiro | total − manutenção (restantes categorias) | 7 418 500 − 657 500 | 6 761 000 | 6 761 000 | 6 733 000 (valor base) |
+| Despesas totais — Dashboard Executivo (antes "Despesas operacionais") | Σ líquido de todas as categorias | 6 761 000 + 657 500 (9 lançamentos) | 7 418 500 | 7 418 500 | 9 195 000 (base + Operações, com o rótulo errado) |
+| Saldo financeiro (Resumo, Executivo, Operacional) | cobrado + reservas − despesas pagas | pagas = 7 418 500 − 107 500 por pagar | 17 400 000 + 150 000 − 7 311 000 = 10 239 000 | 10 239 000 | subtraía também as despesas por pagar |
+
+Estado B — depois de gravar, com o painel aberto, uma despesa paga de 1 000 Kz (Limpeza, competência 12/2026), os três
+cartões foram lidos de novo no mesmo momento: operacionais **6 762 000** + manutenção **657 500** = totais **7 419 500**
+(esperado em SQL: 6 762 000 · 657 500 · 7 419 500), actualizados em ≤ 15 s sem recarregar.
+
+Nota de revisão: uma versão anterior desta tabela juntava o total do Executivo lido no estado B (7 419 500) com os
+cartões do Resumo lidos no estado A (6 761 000 + 657 500), o que fazia parecer uma diferença de 1 000 Kz. O código estava
+correcto; a reconciliação por estado está acima (`total = operacionais + manutenção` em ambos).
 
 Outros cartões do Resumo financeiro (T4/2026) — fórmulas sem alteração, conferidas em SQL:
 
