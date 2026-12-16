@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CalendarDays, Download, Eye, FileText, Globe, Lock, Pencil, Pin, Plus, RotateCcw, Trash2, Undo2, UploadCloud, X } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -61,6 +61,15 @@ export default function ComunicadosPainelPage() {
   const [editing, setEditing] = useState<InternalNotice | "new" | null>(null);
   const [deleting, setDeleting] = useState<InternalNotice | null>(null);
   const [viewing, setViewing] = useState<InternalNotice | null>(null);
+  // ligação directa (ex.: notificação "Novo comunicado"): /painel/comunicados?id=…
+  const [focusId, setFocusId] = useState<string | null>(null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFocusId(new URLSearchParams(window.location.search).get("id"));
+  }, []);
+  useEffect(() => {
+    if (focusId && notices.some((n) => n.id === focusId)) document.getElementById(`comunicado-${focusId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [focusId, notices]);
 
   // perfis sem permissão de publicação só vêem comunicados publicados
   const visible = canPublish ? notices : notices.filter((n) => n.status === "publicado");
@@ -130,7 +139,12 @@ export default function ComunicadosPainelPage() {
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
           {list.map((n) => (
-            <article key={n.id} className={cn("group relative flex flex-col rounded-2xl border bg-white p-6 shadow-soft transition hover:shadow-lift", n.pinned && n.status === "publicado" ? "border-gold-300" : "border-graphite-100", n.status === "retirado" && "opacity-70")}>
+            <article
+              key={n.id}
+              id={`comunicado-${n.id}`}
+              data-focused={focusId === n.id || undefined}
+              className={cn("group relative flex scroll-mt-24 flex-col rounded-2xl border bg-white p-6 shadow-soft transition hover:shadow-lift", n.pinned && n.status === "publicado" ? "border-gold-300" : "border-graphite-100", n.status === "retirado" && "opacity-70", focusId === n.id && "ring-2 ring-gold-400")}
+            >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="navy">{n.category}</Badge>

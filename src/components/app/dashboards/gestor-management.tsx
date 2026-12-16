@@ -6,7 +6,8 @@ import { useMemo } from "react";
 import { useDemoStore } from "@/store/demo-store";
 import { useFinance } from "@/hooks/use-finance";
 import { useApi } from "@/hooks/use-api";
-import { formatKz, todayISO } from "@/lib/utils";
+import { expenseIndicators } from "@/domain/finance-indicators";
+import { formatKz, todayISO, currentYear } from "@/lib/utils";
 import { StatCard } from "@/components/ui/stat-card";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { GroupedBars, HBars, MultiLine } from "@/components/charts/charts";
@@ -21,7 +22,7 @@ interface Summary {
 
 /** Indicadores de gestão financeira, orçamental e documental para o dashboard do Gestor Operacional. */
 export function GestorManagement() {
-  const year = new Date().getFullYear();
+  const year = currentYear();
   const f = useFinance({ year });
   const apartments = useDemoStore((s) => s.apartments);
   const residents = useDemoStore((s) => s.residents);
@@ -29,8 +30,9 @@ export function GestorManagement() {
   const { data: budget } = useApi<Summary>(`/api/budget/summary?year=${year}`);
   const { data: decl } = useApi<{ declarations: { status: string }[] }>("/api/declarations");
   const month = todayISO().slice(0, 7);
-  const monthExp = useMemo(() => expenses.filter((e) => e.status !== "anulada" && (e.paymentDate ?? e.date).startsWith(month)).reduce((a, e) => a + e.amount, 0), [expenses, month]);
-  const yearExp = useMemo(() => expenses.filter((e) => e.status !== "anulada" && (e.paymentDate ?? e.date).startsWith(String(year))).reduce((a, e) => a + e.amount, 0), [expenses, year]);
+  // mesma fonte e regra dos mapas e do Resumo financeiro: líquido, por competência, anuladas excluídas
+  const monthExp = useMemo(() => expenseIndicators(expenses, { month }), [expenses, month]);
+  const yearExp = useMemo(() => expenseIndicators(expenses, { year }), [expenses, year]);
   const requests = (decl?.declarations ?? []).filter((d) => d.status === "solicitada" || d.status === "em_analise").length;
   const toSign = (decl?.declarations ?? []).filter((d) => d.status === "aguardando_assinatura").length;
   const t = budget?.totals;
@@ -45,9 +47,9 @@ export function GestorManagement() {
         <StatCard index={2} label="Quotas por receber" value={formatKz(f.pending)} icon={Clock} tone="info" hint={`${f.pendingCount} no prazo`} />
         <StatCard index={3} label="Dívida acumulada" value={formatKz(f.overdue)} icon={AlertTriangle} tone="warning" hint={`${f.arrearsCount} fracções em atraso`} />
         <StatCard index={4} label="Pendentes de validação" value={f.analysisCount} icon={Hourglass} tone="gold" hint={formatKz(f.analysis)} />
-        <StatCard index={5} label="Despesas do mês" value={formatKz(monthExp)} icon={Wallet} tone="danger" hint={`ano: ${formatKz(yearExp)}`} />
+        <StatCard index={5} label="Despesas do mês (competência)" value={<Link href={`/painel/despesas?periodo=${month}`}>{formatKz(monthExp.total)}</Link>} icon={Wallet} tone="danger" hint={`líquido · pagas ${formatKz(monthExp.paid)} · por pagar ${formatKz(monthExp.due)} · ano ${formatKz(yearExp.total)}`} />
         <StatCard index={6} label="Orçamento disponível" value={t ? formatKz(t.expense.annual - t.expense.executed) : "—"} icon={Landmark} tone="success" hint={execPct !== null ? `${execPct.toFixed(1)}% executado` : "orçamento por importar"} />
-        <StatCard index={7} label="Saldo financeiro" value={formatKz(f.result)} icon={Gauge} tone={f.result >= 0 ? "success" : "danger"} hint="recebido + reservas − despesas" />
+        <StatCard index={7} label="Saldo financeiro" value={formatKz(f.result)} icon={Gauge} tone={f.result >= 0 ? "success" : "danger"} hint={`${year}: cobrado + reservas − despesas pagas`} />
         <StatCard index={8} label="Moradores registados" value={residents.filter((r) => r.status === "activo").length} icon={Users} tone="navy" />
         <StatCard index={9} label="Fracções ocupadas" value={`${apartments.filter((a) => a.active && a.status === "ocupado").length}/${apartments.filter((a) => a.active).length}`} icon={Building2} tone="navy" />
         <StatCard index={10} label="Pedidos de declaração" value={requests} icon={FileSignature} tone="info" hint={<Link href="/painel/declaracoes" className="underline">abrir</Link>} />

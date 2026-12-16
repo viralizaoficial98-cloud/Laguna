@@ -7,7 +7,7 @@ import { useApi } from "@/hooks/use-api";
 import { useDemoStore } from "@/store/demo-store";
 import { apiJson, formKey } from "@/lib/api-client";
 import { downloadXlsx } from "@/lib/excel-export";
-import { formatDate, formatKz, todayISO } from "@/lib/utils";
+import { formatDate, formatKz, todayISO, currentYear } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -41,7 +41,7 @@ interface Line {
 
 /** Receitas: quotas recebidas (automático, a partir dos pagamentos validados) e outras receitas registadas pela gestão. */
 export default function ReceitasPage() {
-  const [year, setYear] = useState(new Date().getFullYear());
+  const [year, setYear] = useState(currentYear());
   const { data, reload } = useApi<{ revenues: Revenue[] }>(`/api/revenues?year=${year}`);
   const { data: budget } = useApi<{ lines: Line[] }>(`/api/budget?year=${year}`);
   const payments = useDemoStore((s) => s.payments);

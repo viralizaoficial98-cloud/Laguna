@@ -6,7 +6,8 @@
  * corpo justificado, lista por bloco, data "Luanda, aos …", "O Administrador / José Leiria",
  * espaço para assinatura e carimbo, e rodapé institucional.
  *
- * Não reproduz assinaturas manuscritas nem carimbos: o espaço fica reservado.
+ * Pode incluir a ASSINATURA GRÁFICA (imagem) aplicada à circular pelo responsável autorizado — não é uma
+ * assinatura digital com certificado. Sem assinatura gráfica, o espaço para assinatura e carimbo fica reservado.
  */
 import type { Circular } from "@/types";
 import { siteConfig } from "@/config/site";
@@ -29,7 +30,14 @@ async function loadImage(src: string) {
   });
 }
 
-export async function buildCircularPdf(c: CircularDoc) {
+export interface CircularGraphicSignature {
+  /** PNG em data URL */
+  image: string;
+  name: string;
+  title: string;
+}
+
+export async function buildCircularPdf(c: CircularDoc, graphic?: CircularGraphicSignature | null) {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const W = 210;
@@ -166,24 +174,39 @@ export async function buildCircularPdf(c: CircularDoc) {
   doc.setLineDashPattern([1.2, 1.2], 0);
   doc.roundedRect(boxX, y + 3, boxW, 26, 2, 2, "S");
   doc.setLineDashPattern([], 0);
-  doc.setFontSize(7.5);
-  doc.setTextColor(150, 150, 150);
-  doc.text("Espaço reservado para assinatura e carimbo", boxX + boxW / 2, y + 17, { align: "center" });
+  if (graphic) {
+    const props = doc.getImageProperties(graphic.image);
+    const k = Math.min((boxW - 6) / props.width, 22 / props.height);
+    doc.addImage(graphic.image, "PNG", boxX + boxW / 2 - (props.width * k) / 2, y + 5 + (22 - props.height * k) / 2, props.width * k, props.height * k);
+  } else {
+    doc.setFontSize(7.5);
+    doc.setTextColor(150, 150, 150);
+    doc.text("Espaço reservado para assinatura e carimbo", boxX + boxW / 2, y + 17, { align: "center" });
+  }
   doc.setFontSize(11.5);
   doc.setTextColor(...NAVY);
   doc.setFont("helvetica", "bold");
-  doc.text(c.author || siteConfig.administrator.name, boxX + boxW / 2, y + 36, { align: "center" });
+  doc.text(graphic ? graphic.name : c.author || siteConfig.administrator.name, boxX + boxW / 2, y + 38, { align: "center" });
+  if (graphic) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9.5);
+    doc.setTextColor(90, 90, 90);
+    doc.text(graphic.title, boxX + boxW / 2, y + 43, { align: "center" });
+    doc.setFontSize(6.5);
+    doc.setTextColor(150, 150, 150);
+    doc.text("Assinatura gráfica", boxX + boxW / 2, y + 32.5, { align: "center" });
+  }
 
   doc.setProperties({ title: `Circular N.º ${c.number}`, subject: c.subject, author: siteConfig.administrator.name, creator: "Portal Residencial Laguna" });
   return doc;
 }
 
-export async function downloadCircularPdf(c: CircularDoc) {
-  const doc = await buildCircularPdf(c);
+export async function downloadCircularPdf(c: CircularDoc, graphic?: CircularGraphicSignature | null) {
+  const doc = await buildCircularPdf(c, graphic);
   doc.save(circularFileName(c));
 }
 
-export async function circularPdfUrl(c: CircularDoc) {
-  const doc = await buildCircularPdf(c);
+export async function circularPdfUrl(c: CircularDoc, graphic?: CircularGraphicSignature | null) {
+  const doc = await buildCircularPdf(c, graphic);
   return URL.createObjectURL(doc.output("blob"));
 }

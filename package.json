@@ -19,7 +19,10 @@
     "test:api": "tsx --tsconfig tsconfig.json tests/api.test.ts",
     "test:gestao": "tsx --tsconfig tsconfig.json tests/gestao.test.ts",
     "test:despesas-unit": "tsx --tsconfig tsconfig.json tests/despesas.unit.test.ts",
-    "test:despesas": "tsx --tsconfig tsconfig.json tests/despesas-pessoal.test.ts"
+    "test:despesas": "tsx --tsconfig tsconfig.json tests/despesas-pessoal.test.ts",
+    "quotas:emit-due": "tsx --tsconfig tsconfig.json scripts/emit-due-quotas.ts",
+    "test:fase2-unit": "tsx --tsconfig tsconfig.json tests/fase2.unit.test.ts",
+    "test:fase2": "tsx --tsconfig tsconfig.json tests/fase2.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
@@ -34,7 +37,7 @@
     "framer-motion": "^12.43.0",
     "jspdf": "^3.0.4",
     "lucide-react": "^1.59.0",
-    "next": "16.4.2",
+    "next": "16.5.2",
     "nodemailer": "^10.2.1",
     "prisma": "^7.10.1",
     "qrcode": "^1.5.4",
@@ -55,7 +58,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.4.2",
+    "eslint-config-next": "16.5.2",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5"

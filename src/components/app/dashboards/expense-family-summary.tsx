@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { useDemoStore } from "@/store/demo-store";
 import { familyTotals, UNCLASSIFIED_ID } from "@/domain/expense-maps";
-import { formatKz2, subKz, sumKz } from "@/lib/money";
+import { formatKz2, sumKz } from "@/lib/money";
+import { expenseIndicators } from "@/domain/finance-indicators";
 import { parseQuarter } from "@/lib/utils";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -27,9 +28,9 @@ export function ExpenseFamilySummary({ year, quarter }: { year: number; quarter?
     [expenses, year, quarter],
   );
   const families = useMemo(() => familyTotals(scoped, classes), [scoped, classes]);
-  const net = (e: (typeof scoped)[number]) => e.netAmount ?? e.amount;
-  const paid = sumKz(scoped.map((e) => (e.status ? (e.paidAmount ?? 0) : net(e))));
-  const due = sumKz(scoped.map((e) => (e.status && e.status !== "paga" ? subKz(net(e), e.paidAmount ?? 0) : 0)));
+  // pagas / por pagar: mesma função dos cartões do dashboard (src/domain/finance-indicators.ts)
+  const ind = useMemo(() => expenseIndicators(expenses, { year, quarter }), [expenses, year, quarter]);
+  const { paid, due } = ind;
   const total = sumKz(families.map((f) => f.net));
   const link = (extra: string) => `/painel/despesas?periodo=${periodParam}${extra}`;
   return (

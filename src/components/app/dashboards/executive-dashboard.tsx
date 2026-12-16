@@ -98,8 +98,8 @@ export function ExecutiveDashboard({ session }: { session: Session }) {
         <StatCard index={5} highlight label="Receita recebida" value={formatKz(f.received)} icon={CircleDollarSign} trend={(() => { const v = cmp(f.received, fPrev.received); return v === null ? null : { value: v }; })()} hint="vs. período anterior" />
         <StatCard index={6} label="Dívidas vencidas" value={formatKz(f.overdue)} icon={AlertTriangle} tone="warning" hint={`${f.overdueCount} quotas · ${f.arrearsCount} apartamentos · por cobrar ${formatKz(f.pending)}`} />
         <StatCard index={7} label="Taxa de cobrança" value={`${(f.collectionRate * 100).toFixed(1)}%`} icon={Gauge} tone="success" trend={period.quarter && fPrev.collectionRate ? { value: (f.collectionRate - fPrev.collectionRate) * 100 } : null} hint="pontos percentuais" />
-        <StatCard index={8} label="Despesas operacionais" value={formatKz(f.expensesTotal)} icon={Wallet} tone="danger" trend={(() => { const v = cmp(f.expensesTotal, fPrev.expensesTotal); return v === null ? null : { value: v, goodWhenUp: false }; })()} hint="vs. anterior" />
-        <StatCard index={9} label="Saldo financeiro" value={formatKz(f.result)} icon={Landmark} tone={f.result >= 0 ? "success" : "danger"} hint="recebido + reservas − despesas" />
+        <StatCard index={8} label="Despesas totais" value={formatKz(f.expensesTotal)} icon={Wallet} tone="danger" trend={(() => { const v = cmp(f.expensesTotal, fPrev.expensesTotal); return v === null ? null : { value: v, goodWhenUp: false }; })()} hint={`líquido · competência · operacionais ${formatKz(f.operationalExpenses)} + manutenção ${formatKz(f.maintenanceTotal)}`} />
+        <StatCard index={9} label="Saldo financeiro" value={formatKz(f.result)} icon={Landmark} tone={f.result >= 0 ? "success" : "danger"} hint={`cobrado + reservas − despesas pagas · por pagar ${formatKz(f.expensesDue)}`} />
       </div>
 
       <h2 className="mt-6 mb-3 text-xs font-semibold tracking-[0.2em] text-graphite-400 uppercase">Comunidade e processos</h2>

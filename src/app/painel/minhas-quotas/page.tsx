@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "sonner";
+import { downloadIssuedReceipt } from "@/components/app/widgets/receipt-actions";
 import { CheckCircle2, Download, FileText, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Payment, Quota } from "@/types";
@@ -33,9 +35,9 @@ export default function MinhasQuotasPage() {
   const paymentOf = (q: Quota) => payments.find((p) => p.id === q.paymentId);
 
 
+  // versão emitida do recibo, com a assinatura gráfica do responsável autorizado quando configurada
   const receipt = (q: Quota, p: Payment) =>
-    import("@/lib/finance-docs").then((m) =>
-      m.downloadReceipt({
+    downloadIssuedReceipt(p.id, {
         receiptNumber: p.receiptNumber!,
         payer: resident?.name ?? "—",
         apartment: apartment ? formatApt(apartment) : "—",
@@ -49,8 +51,7 @@ export default function MinhasQuotasPage() {
         validatedBy: p.reviewedBy ?? "—",
         validatedRole: p.reviewedByRole ? roleLabels[p.reviewedByRole] : undefined,
         validatedAt: p.reviewedAt ?? p.submittedAt,
-      }),
-    );
+    }).catch((e) => toast.error(e instanceof Error ? e.message : "Recibo indisponível."));
 
   return (
     <>

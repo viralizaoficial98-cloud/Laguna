@@ -12,7 +12,7 @@ import { can } from "@/config/permissions";
 import { EXPENSE_CATEGORIES } from "@/data/operations";
 import { fileSrc } from "@/lib/api-client";
 import { downloadXlsx } from "@/lib/excel-export";
-import { formatDate, formatDateTime, formatKz, formatQuarter, includesText, todayISO } from "@/lib/utils";
+import { formatDate, formatDateTime, formatKz, formatQuarter, includesText, todayISO, currentYear } from "@/lib/utils";
 import { formatKz2, netDifference, netOf, subKz, sumKz } from "@/lib/money";
 import { competenceOf, monthLabel, supplierKindOf } from "@/domain/expense-maps";
 import { Badge } from "@/components/ui/badge";
@@ -59,7 +59,7 @@ export default function DespesasPage() {
   /** lançar e corrigir (inclui a colaboradora administrativa) */
   const record = can(session?.role, "expenses.record");
   const className = (id?: string) => (id ? classes.find((c) => c.id === id)?.name : undefined);
-  const year = new Date().getFullYear();
+  const year = currentYear();
   const { data: budget } = useApi<{ lines: BudgetLineOpt[] }>(can(session?.role, "budget.view") ? `/api/budget?year=${year}` : null);
   const lines = useMemo(() => (budget?.lines ?? []).filter((l) => !l.isGroup && l.kind === "despesa"), [budget]);
   const lineName = (id?: string) => lines.find((l) => l.id === id)?.name;

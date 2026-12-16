@@ -19,15 +19,22 @@ export function dayState(reservations: Reservation[], hallId: string, date: stri
   return { state: holder.status === "confirmada" ? "reservado" : "pendente", holder };
 }
 
+/** Dias indisponíveis do salão (reservados ou com bloqueio provisório) — a vermelho e com marca "✕". */
+export const UNAVAILABLE: DayState[] = ["reservado", "pendente"];
 const STYLE: Record<DayState, string> = {
   disponivel: "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100",
-  pendente: "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100",
-  reservado: "border-navy-200 bg-navy-100 text-navy-800",
+  pendente: "border-red-300 bg-red-100 text-red-800 hover:bg-red-200",
+  reservado: "border-red-400 bg-red-200 text-red-900",
   passado: "border-transparent bg-graphite-50 text-graphite-300",
 };
-export const DAY_LABEL: Record<DayState, string> = { disponivel: "Disponível", pendente: "Pendente", reservado: "Reservado", passado: "Indisponível" };
+export const DAY_LABEL: Record<DayState, string> = { disponivel: "Disponível", pendente: "Indisponível (bloqueio provisório)", reservado: "Indisponível (reservado)", passado: "Data passada" };
+const LEGEND: { label: string; className: string; mark?: boolean }[] = [
+  { label: "Disponível", className: STYLE.disponivel },
+  { label: "Indisponível", className: STYLE.reservado, mark: true },
+  { label: "Data passada", className: STYLE.passado },
+];
 
-export function HallCalendar({ reservations, hallId, selected, onSelect }: { reservations: Reservation[]; hallId: string; selected?: string; onSelect?: (date: string) => void }) {
+export function HallCalendar({ reservations, hallId, selected, onSelect, hallName }: { reservations: Reservation[]; hallId: string; selected?: string; onSelect?: (date: string) => void; hallName?: string }) {
   const t = new Date(`${todayISO()}T12:00:00`);
   const [ym, setYm] = useState({ y: t.getFullYear(), m: t.getMonth() });
   const first = new Date(ym.y, ym.m, 1);
@@ -61,29 +68,40 @@ export function HallCalendar({ reservations, hallId, selected, onSelect }: { res
         {Array.from({ length: days }).map((_, i) => {
           const date = iso(ym.y, ym.m, i + 1);
           const { state } = dayState(reservations, hallId, date);
+          const unavailable = UNAVAILABLE.includes(state);
+          const label = `${i + 1} de ${first.toLocaleDateString("pt-PT", { month: "long" })}${hallName ? ` (${hallName})` : ""} — ${DAY_LABEL[state]}`;
           return (
             <button
               key={date}
               type="button"
               data-date={date}
               data-state={state}
+              data-unavailable={unavailable || undefined}
               disabled={state === "passado" || !onSelect}
               onClick={() => onSelect?.(date)}
               title={DAY_LABEL[state]}
-              className={cn("aspect-square rounded-lg border text-xs font-medium transition sm:text-sm", STYLE[state], selected === date && "ring-2 ring-gold-500 ring-offset-1", !onSelect && "cursor-default")}
+              aria-label={label}
+              aria-pressed={selected === date}
+              className={cn("relative aspect-square rounded-lg border text-xs font-medium transition sm:text-sm", STYLE[state], unavailable && "line-through decoration-2", selected === date && "ring-2 ring-gold-500 ring-offset-1", !onSelect && "cursor-default")}
             >
               {i + 1}
+              {unavailable && (
+                <span aria-hidden className="absolute top-0.5 right-1 text-[9px] leading-none font-bold no-underline">
+                  ✕
+                </span>
+              )}
             </button>
           );
         })}
       </div>
-      <div className="mt-3 flex flex-wrap gap-3 text-[11px] text-graphite-600">
-        {(["disponivel", "pendente", "reservado"] as DayState[]).map((s) => (
-          <span key={s} className="flex items-center gap-1.5">
-            <span className={cn("h-3 w-3 rounded border", STYLE[s])} /> {DAY_LABEL[s]}
+      <div className="mt-3 flex flex-wrap gap-3 text-[11px] text-graphite-600" aria-label="Legenda do calendário">
+        {LEGEND.map((l) => (
+          <span key={l.label} className="flex items-center gap-1.5">
+            <span className={cn("relative h-3.5 w-3.5 rounded border text-[8px] leading-[12px] font-bold", l.className)}>{l.mark ? <span aria-hidden className="block text-center">✕</span> : null}</span> {l.label}
           </span>
         ))}
       </div>
+      <p className="mt-1 text-[11px] text-graphite-500">Dias indisponíveis (a vermelho, com ✕): já reservados ou bloqueados provisoriamente para este salão. A disponibilidade é confirmada de novo pelo servidor ao enviar o pedido.</p>
     </div>
   );
 }

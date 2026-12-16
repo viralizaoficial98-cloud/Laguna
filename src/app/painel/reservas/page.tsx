@@ -110,7 +110,7 @@ export default function ReservasPage() {
                 ) : null
               }
             />
-            <CardBody>{hallId ? <CalendarWithForm hallId={hallId} isResident={isResident} onOpen={setDetail} /> : <p className="text-sm text-graphite-500">Sem salões activos.</p>}</CardBody>
+            <CardBody>{hallId ? <CalendarWithForm key={hallId} hallId={hallId} isResident={isResident} onOpen={setDetail} /> : <p className="text-sm text-graphite-500">Sem salões activos.</p>}</CardBody>
           </Card>
           <UpcomingList reservations={reservations.filter((r) => r.hallId === hallId && r.date >= todayISO() && ["confirmada", "em_validacao", "pendente_pagamento"].includes(r.status))} onOpen={setDetail} showNames={!isResident} />
         </div>
@@ -193,7 +193,7 @@ function CalendarWithForm({ hallId, isResident, onOpen }: { hallId: string; isRe
 
   return (
     <>
-      <HallCalendar reservations={reservations} hallId={hallId} selected={date} onSelect={isResident ? setDate : undefined} />
+      <HallCalendar reservations={reservations} hallId={hallId} hallName={hall?.name} selected={date} onSelect={isResident ? setDate : undefined} />
       {isResident && date && st && (
         <div className="mt-5 border-t border-graphite-100 pt-5" data-testid="reservation-form">
           <p className="text-sm font-semibold text-navy-900">

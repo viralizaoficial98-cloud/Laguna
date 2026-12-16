@@ -2,13 +2,14 @@
 
 import { useMemo } from "react";
 import { useDemoStore } from "@/store/demo-store";
-import { formatQuarter, parseQuarter, quarterOf, todayISO } from "@/lib/utils";
+import { currentQuarter, formatQuarter, parseQuarter, quarterOf, todayISO } from "@/lib/utils";
 import { BLOCKS, TYPOLOGIES } from "@/data/management";
-import { EXPENSE_CATEGORIES } from "@/data/operations";
-import type { Expense, Quota, TypologyCode } from "@/types";
+import { expenseIndicators } from "@/domain/finance-indicators";
+import { sumKz } from "@/lib/money";
+import type { Quota, TypologyCode } from "@/types";
 
-/** Trimestre corrente (ex.: "2026-T4"). */
-export const CURRENT_PERIOD = quarterOf(todayISO());
+/** Trimestre corrente em Luanda (ex.: "2026-T4") no carregamento do módulo — use `currentQuarter()` para o valor actual. */
+export const CURRENT_PERIOD = currentQuarter();
 
 export interface FinanceFilter {
   year?: number;
@@ -22,11 +23,10 @@ function inPeriod(period: string, f: FinanceFilter) {
   return (!f.year || year === f.year) && (!f.quarter || quarter === f.quarter);
 }
 
-const MAINTENANCE_CATEGORIES = ["Manutenção", "Elevadores"];
-
 /**
  * Indicadores financeiros TRIMESTRAIS derivados do estado (quotas, pagamentos validados,
- * reservas, despesas e custos de manutenção concluída). Fonte única para todos os dashboards.
+ * reservas e despesas lançadas). Fonte única para todos os dashboards.
+ * Despesas: ver src/domain/finance-indicators.ts (líquido, por competência, anuladas excluídas).
  * - prevista: quotas emitidas · cobrada: valores validados (inclui parciais)
  * - por cobrar (pendente): remanescente no prazo · dívida vencida: remanescente após a data limite
  */
@@ -42,6 +42,7 @@ export function useFinance(filter: FinanceFilter = {}) {
   return useMemo(() => {
     const f = { year, quarter, block };
     const today = todayISO();
+    const nowPeriod = currentQuarter();
     const aptOf = new Map(apartments.map((a) => [a.id, a]));
     const matchApt = (id: string) => (!block || aptOf.get(id)?.block === block) && (!typology || aptOf.get(id)?.typology === typology);
     const remaining = (q: Quota) => Math.max(0, q.amount - q.paidAmount);
@@ -54,35 +55,28 @@ export function useFinance(filter: FinanceFilter = {}) {
     const scoped = quotas.filter((q) => inPeriod(q.period, f) && matchApt(q.apartmentId));
     const byStatus = (st: Quota["status"], list = scoped) => list.filter((q) => q.status === st);
 
-    // despesas = registadas pelo Gestor Financeiro + custos efectivos de manutenção concluída (Gestor Operacional)
-    const maintenanceExpenses: Expense[] = opsTasks
-      .filter((t) => t.area === "manutencao" && t.status === "concluida" && t.actualCost && t.executedDate)
-      .map((t) => ({
-        id: `exp_${t.id}`,
-        date: t.executedDate!,
-        period: quarterOf(t.executedDate!),
-        category: t.equipment?.startsWith("Elevador") || t.title.toLowerCase().includes("elevador") ? "Elevadores" : "Manutenção",
-        description: t.title,
-        amount: t.actualCost!,
-      }));
-    // despesas anuladas não contam; IVA incluído no custo quando existe (valor da factura)
-    const allExpenses = [...fixedExpenses.filter((e) => e.status !== "anulada"), ...maintenanceExpenses];
+    // despesas = lançamentos de Despesas (fonte única, igual aos mapas). Os custos registados nas tarefas de
+    // manutenção (Operações) NÃO são somados: não são lançamentos de despesa e duplicariam a factura quando
+    // esta for lançada; são apresentados à parte como "custos de operações por lançar".
     // despesas e reservas são do condomínio: não se filtram por bloco/tipologia
-    const expenses = allExpenses.filter((e) => inPeriod(e.period, f));
-    const expensesTotal = expenses.reduce((a, e) => a + e.amount, 0);
-    const maintenanceTotal = expenses.filter((e) => MAINTENANCE_CATEGORIES.includes(e.category)).reduce((a, e) => a + e.amount, 0);
+    const exp = expenseIndicators(fixedExpenses, { year, quarter });
+    const expensesTotal = exp.total;
+    const maintenanceTotal = exp.maintenance;
+    const opsCosts = opsTasks.filter((t) => t.area === "manutencao" && t.status === "concluida" && t.actualCost && t.executedDate && inPeriod(quarterOf(t.executedDate), f));
+    const opsMaintenanceCosts = sumKz(opsCosts.map((t) => t.actualCost!));
 
     const confirmedRes = reservations.filter((r) => r.status === "confirmada");
     const resPeriod = (r: (typeof reservations)[number]) => quarterOf((r.payment?.reviewedAt ?? r.date).slice(0, 10));
     const reservationRevenue = confirmedRes.filter((r) => inPeriod(resPeriod(r), f) && matchApt(r.apartmentId)).reduce((a, r) => a + r.fee, 0);
 
-    const periods = Array.from(new Set([...quotas.map((q) => q.period), ...allExpenses.map((e) => e.period)]))
-      .filter((p) => (!year || parseQuarter(p).year === year) && p <= CURRENT_PERIOD)
+    const periods = Array.from(new Set([...quotas.map((q) => q.period), ...fixedExpenses.map((e) => e.period)]))
+      .filter((p) => (!year || parseQuarter(p).year === year) && p <= nowPeriod)
       .sort();
 
     const base = periods.map((period) => {
       const list = quotas.filter((q) => q.period === period && matchApt(q.apartmentId));
-      const exp = allExpenses.filter((e) => e.period === period).reduce((a, e) => a + e.amount, 0);
+      const pq = parseQuarter(period);
+      const pe = expenseIndicators(fixedExpenses, { year: pq.year, quarter: pq.quarter });
       const reservas = confirmedRes.filter((r) => resPeriod(r) === period && matchApt(r.apartmentId)).reduce((a, r) => a + r.fee, 0);
       const prevista = sum(list);
       const recebida = paidSum(list);
@@ -95,15 +89,16 @@ export function useFinance(filter: FinanceFilter = {}) {
         recebido: recebida,
         emAtraso: remSum(list.filter(isOverdue)),
         reservas,
-        despesas: exp,
-        resultado: recebida + reservas - exp,
+        despesas: pe.total,
+        despesasPagas: pe.paid,
+        resultado: recebida + reservas - pe.paid,
         taxa: prevista ? Math.round((recebida / prevista) * 1000) / 10 : 0,
       };
     });
     // saldo acumulado (recebido + reservas − despesas)
     const quarterly = base.reduce<((typeof base)[number] & { saldo: number })[]>((acc, q) => [...acc, { ...q, saldo: (acc.at(-1)?.saldo ?? 0) + q.resultado }], []);
 
-    const expensesByCategory = EXPENSE_CATEGORIES.map((c) => ({ key: c, label: c, value: expenses.filter((e) => e.category === c).reduce((a, e) => a + e.amount, 0) })).filter((x) => x.value > 0);
+    const expensesByCategory = exp.byCategory;
 
     const byBlock = BLOCKS.map((b) => {
       const list = scoped.filter((q) => aptOf.get(q.apartmentId)?.block === b);
@@ -141,7 +136,7 @@ export function useFinance(filter: FinanceFilter = {}) {
     const arrearsApts = new Set(scoped.filter(isOverdue).map((q) => q.apartmentId));
 
     const statusCounts = (["pago", "parcial", "em_analise", "pendente", "em_atraso"] as const).map((s) => ({ status: s, count: byStatus(s).length, amount: s === "pago" ? paidSum(byStatus(s)) : s === "parcial" ? remSum(byStatus(s)) : sum(byStatus(s)) }));
-    const current = quarterly.find((m) => m.period === CURRENT_PERIOD);
+    const current = quarterly.find((m) => m.period === nowPeriod);
 
     return {
       expected,
@@ -149,11 +144,25 @@ export function useFinance(filter: FinanceFilter = {}) {
       receivedPayments: approved.reduce((a, p) => a + (p.validatedAmount ?? p.amount), 0),
       /** por cobrar (no prazo) + dívida vencida */
       debt: overdue + pending,
+      /** líquido das despesas lançadas com competência no período (todas excepto anuladas) */
       expensesTotal,
       maintenanceTotal,
-      operationalExpenses: expensesTotal - maintenanceTotal,
+      operationalExpenses: exp.operational,
+      /** pago das despesas do período · por pagar · pagamentos pela data de pagamento (caixa) */
+      expensesPaid: exp.paid,
+      expensesDue: exp.due,
+      expensesDueCount: exp.dueCount,
+      expensesCashPaid: exp.cashPaid,
+      expensesCount: exp.count,
+      expensesVoidedCount: exp.voidedCount,
+      expensesUnclassified: exp.unclassifiedTotal,
+      expensesUnclassifiedCount: exp.unclassifiedCount,
+      /** custos registados em tarefas de manutenção concluídas (Operações) — informativos, fora dos totais */
+      opsMaintenanceCosts,
+      opsMaintenanceCount: opsCosts.length,
       reservationRevenue,
-      result: received + reservationRevenue - expensesTotal,
+      /** saldo do período = cobrado (quotas) + reservas confirmadas − despesas efectivamente pagas */
+      result: received + reservationRevenue - exp.paid,
       collectionRate: expected ? received / expected : 0,
       pending,
       pendingCount: scoped.filter(isPending).length,

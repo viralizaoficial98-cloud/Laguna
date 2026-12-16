@@ -23,7 +23,7 @@ const SCHEMAS: Partial<Record<string, z.ZodType>> = {
     z.tuple([id, z.enum(["aprovado", "rejeitado"]), z.object({ note: text().optional(), validatedAmount: money.optional() })]),
   ]),
   registerPayment: z.tuple([
-    z.object({ quotaId: id, amount: money, method, reference: text(120).optional(), paidAt: z.string().max(40).min(10), note: text().optional(), proof: file.optional(), validate: z.boolean().optional(), clientKey: text(80).optional() }).passthrough(),
+    z.object({ quotaId: id, apartmentId: id.optional(), amount: money, method, reference: text(120).optional(), paidAt: z.string().max(40).min(10), note: text().optional(), proof: file.optional(), validate: z.boolean().optional(), clientKey: text(80).optional() }).passthrough(),
   ]),
   addExpense: z.tuple([
     z

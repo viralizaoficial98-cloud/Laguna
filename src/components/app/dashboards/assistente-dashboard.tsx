@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { Session } from "@/types";
 import { useDemoStore } from "@/store/demo-store";
 import { competenceOf } from "@/domain/expense-maps";
+import { expenseIndicators } from "@/domain/finance-indicators";
 import { formatKz2 } from "@/lib/money";
 import { todayISO } from "@/lib/utils";
 import { buttonClass } from "@/components/ui/button";
@@ -16,10 +17,10 @@ export function AssistenteDashboard({ session }: { session: Session }) {
   const expenses = useDemoStore((s) => s.expenses);
   const month = todayISO().slice(0, 7);
   const valid = expenses.filter((e) => e.status !== "anulada");
-  const thisMonth = valid.filter((e) => competenceOf(e).month === month);
+  const ind = expenseIndicators(expenses, { month });
   const unclassified = valid.filter((e) => !e.familyId).length;
   const review = valid.filter((e) => competenceOf(e).review).length;
-  const net = thisMonth.reduce((a, e) => a + Math.round((e.netAmount ?? e.amount) * 100), 0) / 100;
+  const net = ind.total;
   return (
     <>
       <Welcome name={session.name} subtitle={`${session.title} · despesas, mapas mensais e trimestrais, trabalhadores e folhas salariais`}>
@@ -33,7 +34,7 @@ export function AssistenteDashboard({ session }: { session: Session }) {
         </div>
       </Welcome>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard index={0} highlight label="Despesas do mês (competência)" value={formatKz2(net)} icon={Coins} hint={`${thisMonth.length} lançamentos`} />
+        <StatCard index={0} highlight label="Despesas do mês (competência)" value={formatKz2(net)} icon={Coins} hint={`${ind.count} lançamentos · líquido · pagas ${formatKz2(ind.paid)}`} />
         <StatCard index={1} label="Por classificar" value={unclassified} icon={Coins} tone="gold" hint="sem família/subfamília" />
         <StatCard index={2} label="Competência por rever" value={review} icon={Table2} tone="warning" hint="registos anteriores" />
         <StatCard index={3} label="Gestão de Pessoal" value={<Link href="/painel/pessoal/folhas" className="underline">Folhas</Link>} icon={Sheet} tone="info" hint="por mês e equipa" />

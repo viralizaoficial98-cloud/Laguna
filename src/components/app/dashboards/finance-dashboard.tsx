@@ -80,12 +80,19 @@ export function FinanceDashboard({ mode = "full" }: { mode?: "full" | "limited" 
       </div>
       <h2 className="mt-6 mb-3 text-xs font-semibold tracking-[0.2em] text-graphite-400 uppercase">Despesas, reservas e saldo</h2>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard index={8} label="Despesas operacionais" value={formatKz(f.operationalExpenses)} icon={Wallet} tone="danger" hint={scopedView ? "do condomínio (não imputadas)" : "limpeza, jardinagem, segurança…"} />
-        <StatCard index={9} label="Despesas de manutenção" value={formatKz(f.maintenanceTotal)} icon={Wrench} tone="danger" hint="manutenção e elevadores" />
+        <StatCard index={8} label="Despesas operacionais" value={formatKz(f.operationalExpenses)} icon={Wallet} tone="danger" hint={`líquido · competência · excl. manutenção${scopedView ? " · do condomínio (não imputadas)" : ""}`} />
+        <StatCard
+          index={9}
+          label="Despesas de manutenção"
+          value={formatKz(f.maintenanceTotal)}
+          icon={Wrench}
+          tone="danger"
+          hint={`manutenção e elevadores · líquido · competência${f.opsMaintenanceCount ? ` · ${formatKz(f.opsMaintenanceCosts)} em tarefas de Operações por lançar (fora do total)` : ""}`}
+        />
         <StatCard index={10} label="Receita de reservas" value={formatKz(f.reservationRevenue)} icon={PartyPopper} tone="gold" hint="salões — reservas confirmadas" />
-        <StatCard index={11} label="Saldo financeiro" value={scopedView ? "—" : formatKz(f.result)} icon={Landmark} tone={f.result >= 0 || scopedView ? "success" : "danger"} hint={scopedView ? "disponível sem filtros de bloco/tipologia" : "recebido + reservas − despesas"} />
+        <StatCard index={11} label="Saldo financeiro" value={scopedView ? "—" : formatKz(f.result)} icon={Landmark} tone={f.result >= 0 || scopedView ? "success" : "danger"} hint={scopedView ? "disponível sem filtros de bloco/tipologia" : `cobrado + reservas − despesas pagas (${formatKz(f.expensesPaid)}) · por pagar ${formatKz(f.expensesDue)}`} />
         <StatCard index={12} label="Evolução das receitas" value={pctTxt(trend(f.received, fp.received))} icon={TrendingUp} tone="info" hint={period.quarter ? "face ao trimestre anterior" : "seleccione um trimestre"} />
-        <StatCard index={13} label="Evolução das despesas" value={pctTxt(trend(f.expensesTotal, fp.expensesTotal))} icon={TrendingDown} tone="gold" hint={period.quarter ? "face ao trimestre anterior" : "seleccione um trimestre"} />
+        <StatCard index={13} label="Evolução das despesas" value={pctTxt(trend(f.expensesTotal, fp.expensesTotal))} icon={TrendingDown} tone="gold" hint={period.quarter ? `total ${formatKz(f.expensesTotal)} vs. trimestre anterior` : "seleccione um trimestre"} />
         <StatCard index={14} label="Apartamentos em atraso" value={f.arrearsCount} icon={Building2} tone="warning" hint="com quotas vencidas por liquidar" />
         <StatCard index={15} label="Quotas parcialmente pagas" value={f.partialCount} icon={Receipt} tone="navy" hint="pagamentos parciais autorizados" />
       </div>

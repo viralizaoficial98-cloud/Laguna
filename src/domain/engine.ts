@@ -61,7 +61,8 @@ import { seedElevators, seedExpenses, seedOccurrences, seedOpsTasks } from "@/da
 import { createSeedMoveOuts, createSeedOccupancies, createSeedReservations, newChecklist, seedHalls } from "@/data/community";
 import { computeAccount, quotaStatusFrom } from "@/lib/account";
 import { can, PermissionError, type Permission } from "@/config/permissions";
-import { parseQuarter, quarterOf, todayISO, uid } from "@/lib/utils";
+import { currentYear, formatLongDatePT, parseQuarter, quarterOf, todayISO, uid } from "@/lib/utils";
+import { circularTargets } from "@/lib/circular";
 import { seedExpenseClasses } from "@/data/expense-classes";
 import { isKz, netOf, roundKz, subKz } from "@/lib/money";
 import { COMPETENCE_RE } from "@/domain/expense-maps";
@@ -116,6 +117,8 @@ export interface DemoActions {
    */
   registerPayment: (input: {
     quotaId: string;
+    /** fracção seleccionada no formulário — o servidor confirma que a quota lhe pertence */
+    apartmentId?: string;
     amount: number;
     method: Payment["method"];
     reference?: string;
@@ -338,7 +341,7 @@ function notif(title: string, body: string, roles: AppNotification["roles"], hre
 
 let receiptSeq = 0;
 function receiptNumber(prefix = "REC") {
-  const year = new Date().getFullYear();
+  const year = currentYear();
   if (ctx?.seed) {
     ctx.counter += 1;
     return `${prefix}-${year}-${ctx.seed.slice(0, 6).toUpperCase()}${ctx.counter}`;
@@ -525,6 +528,8 @@ export function createActions(set: DomainSet, get: DomainGet): DemoActions {
         if (input.clientKey && s.payments.some((p) => p.clientKey === input.clientKey)) throw new Error("Este pagamento já foi registado (pedido repetido).");
         const quota = s.quotas.find((q) => q.id === input.quotaId);
         if (!quota) throw new Error("Seleccione a fracção e a quota.");
+        if (input.apartmentId && quota.apartmentId !== input.apartmentId) throw new Error("A quota seleccionada não pertence à fracção indicada. Actualize a página e seleccione de novo.");
+        if (!s.apartments.some((a) => a.id === quota.apartmentId)) throw new Error("Fracção inexistente.");
         if (s.payments.some((p) => p.quotaId === quota.id && p.status === "em_analise")) throw new Error("Existe um comprovativo em validação para esta quota — decida-o primeiro.");
         const remaining = Math.round((quota.amount - quota.paidAmount) * 100) / 100;
         if (remaining <= 0) throw new Error("Esta quota já se encontra paga.");
@@ -1050,7 +1055,8 @@ export function createActions(set: DomainSet, get: DomainGet): DemoActions {
         assertCan("circulars.issue");
         const dup = get().circulars.some((x) => x.id !== c.id && x.year === c.year && x.sequence === c.sequence);
         if (dup) throw new Error(`Já existe a circular ${c.number}.`);
-        set((s) => ({ circulars: upsert(s.circulars, c) }));
+        // notificação aos moradores destinatários quando a circular fica publicada (deduplicada por circular + morador)
+        set((s) => ({ circulars: upsert(s.circulars, c), notifications: [...publicationNotifications(s, { kind: "circular", item: c }), ...s.notifications] }));
       },
       deleteCircular: (id) => {
         assertCan("circulars.issue");
@@ -1059,7 +1065,8 @@ export function createActions(set: DomainSet, get: DomainGet): DemoActions {
 
       saveNotice: (n) => {
         assertCan("notices.publish");
-        set((s) => ({ notices: upsert(s.notices, n) }));
+        // notificação aos moradores quando o comunicado fica publicado (deduplicada por comunicado + morador)
+        set((s) => ({ notices: upsert(s.notices, n), notifications: [...publicationNotifications(s, { kind: "notice", item: n }), ...s.notifications] }));
       },
       deleteNotice: (id) => {
         assertCan("notices.publish");
@@ -1368,4 +1375,50 @@ function classify(e: Pick<Expense, "familyId" | "subfamilyId">, classes: Expense
     subfamilyId = sub.id;
   } else if (classes.some((c) => c.parentId === fam.id && c.active)) throw new Error(`Seleccione a subfamília de ${fam.name}.`);
   return { familyId: fam.id, subfamilyId, category: fam.legacyCategory ?? (LEGACY_CATEGORIES.includes(fallback) ? fallback : "Administração") };
+}
+
+/** Identificador curto e estável (FNV-1a) para chaves de deduplicação longas. */
+function shortHash(text: string) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(36);
+}
+
+/**
+ * Notificações de publicação (circulares e comunicados) para os moradores do público-alvo.
+ * - só quando o conteúdo está efectivamente disponível (circular "publicada", comunicado "publicado");
+ *   rascunhos não notificam; ao publicar mais tarde, notificam nesse momento;
+ * - destinatários: moradores activos com fracção; circulares respeitam a selecção por bloco/fracção;
+ * - chave de deduplicação por publicação + destinatário = identificador da notificação (chave primária na
+ *   base de dados): novas tentativas, edições e republicações não duplicam; ao alargar os destinatários de
+ *   uma publicação já publicada, só os novos destinatários são notificados.
+ */
+export function publicationNotifications(
+  s: Pick<DemoData, "residents" | "apartments" | "notifications">,
+  p: { kind: "circular"; item: Circular } | { kind: "notice"; item: InternalNotice },
+): AppNotification[] {
+  const available = p.kind === "circular" ? p.item.status === "publicada" : p.item.status === "publicado";
+  if (!available) return [];
+  const existing = new Set(s.notifications.map((n) => n.id));
+  const apts = new Map(s.apartments.map((a) => [a.id, a]));
+  const at = new Date().toISOString();
+  const out: AppNotification[] = [];
+  for (const r of s.residents) {
+    if (r.status !== "activo" || !r.apartmentId) continue;
+    const apt = apts.get(r.apartmentId);
+    if (!apt) continue;
+    if (p.kind === "circular" && !circularTargets(p.item, apt)) continue;
+    const raw = `ntf_pub_${p.kind === "circular" ? "c" : "n"}_${p.item.id}_${r.id}`;
+    const id = raw.length <= 80 ? raw : `ntf_pub_${shortHash(raw)}_${r.id}`.slice(0, 80);
+    if (existing.has(id)) continue;
+    out.push(
+      p.kind === "circular"
+        ? { id, title: `Nova circular N.º ${p.item.number}`, body: `${p.item.subject} · ${formatLongDatePT(p.item.date)}`, at, read: false, roles: ["morador"], href: `/painel/circulares/ver?id=${p.item.id}`, residentId: r.id }
+        : { id, title: `Novo comunicado: ${p.item.title}`.slice(0, 255), body: `${p.item.body.slice(0, 180)}${p.item.body.length > 180 ? "…" : ""} · ${formatLongDatePT(p.item.date)}`, at, read: false, roles: ["morador"], href: `/painel/comunicados?id=${p.item.id}`, residentId: r.id },
+    );
+  }
+  return out;
 }
