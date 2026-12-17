@@ -26,6 +26,7 @@ export type Permission =
   | "apartments.manage"
   | "residents.manage"
   | "residents.view"
+  | "access.requests"
   | "quotas.manage"
   | "payments.review"
   | "payments.register"
@@ -101,6 +102,8 @@ const MATRIX: Record<Permission, Role[]> = {
   "apartments.manage": ["administrador", "gestor"],
   "residents.manage": ["administrador", "gestor"],
   "residents.view": ["administrador", "gestor", "financeiro"],
+  // pedidos de acesso (auto-cadastro): os mesmos perfis que gerem moradores
+  "access.requests": ["administrador", "gestor"],
   "quotas.manage": ["administrador", "financeiro", "gestor"],
   "payments.review": ["administrador", "gestor", "financeiro"],
   "payments.register": ["administrador", "financeiro", "gestor"],

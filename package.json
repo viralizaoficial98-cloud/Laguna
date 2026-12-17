@@ -22,7 +22,8 @@
     "test:despesas": "tsx --tsconfig tsconfig.json tests/despesas-pessoal.test.ts",
     "quotas:emit-due": "tsx --tsconfig tsconfig.json scripts/emit-due-quotas.ts",
     "test:fase2-unit": "tsx --tsconfig tsconfig.json tests/fase2.unit.test.ts",
-    "test:fase2": "tsx --tsconfig tsconfig.json tests/fase2.test.ts"
+    "test:fase2": "tsx --tsconfig tsconfig.json tests/fase2.test.ts",
+    "test:acessos": "tsx --tsconfig tsconfig.json tests/access-requests.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Building2, Eye, Info, Pencil, Plus, Power, Trash2 } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -41,6 +41,7 @@ type FormData = z.infer<typeof schema>;
 
 export default function ApartamentosPage() {
   const params = useSearchParams();
+  const router = useRouter();
   const apartments = useDemoStore((s) => s.apartments);
   const residents = useDemoStore((s) => s.residents);
   const saveApartment = useDemoStore((s) => s.saveApartment);
@@ -50,7 +51,10 @@ export default function ApartamentosPage() {
   const [block, setBlock] = useState("");
   const [typology, setTypology] = useState("");
   const [status, setStatus] = useState("");
-  const [editing, setEditing] = useState<Apartment | "new" | null>(null);
+  // ligação de "Pedidos de acesso": ?novo=1&bloco=03&numero=402&regresso=/painel/pedidos-acesso?id=…
+  const prefill = params.get("novo") === "1" ? { block: params.get("bloco") ?? undefined, number: params.get("numero") ?? undefined } : undefined;
+  const returnTo = params.get("regresso")?.startsWith("/painel/") ? params.get("regresso")! : null;
+  const [editing, setEditing] = useState<Apartment | "new" | null>(prefill ? "new" : null);
   const [viewing, setViewing] = useState<Apartment | null>(null);
   const [deleting, setDeleting] = useState<Apartment | null>(null);
 
@@ -239,12 +243,19 @@ export default function ApartamentosPage() {
         key={editing === "new" ? "new" : editing?.id ?? "closed"}
         open={editing !== null}
         apartment={editing === "new" ? null : editing}
+        initial={editing === "new" ? prefill : undefined}
         onClose={() => setEditing(null)}
-        onSave={(apt) => {
+        onSave={async (apt) => {
           const exists = apartments.some((a) => a.id === apt.id);
           saveApartment(apt);
-          toast.success(exists ? "Apartamento actualizado" : "Apartamento adicionado", { description: `${formatApt(apt)} · alterações locais (demo).` });
+          toast.success(exists ? "Apartamento actualizado" : "Apartamento adicionado", { description: formatApt(apt) });
           setEditing(null);
+          if (returnTo && !exists) {
+            // espera a confirmação do servidor antes de retomar o pedido de acesso
+            const t0 = Date.now();
+            while (useDemoStore.getState().pending > 0 && Date.now() - t0 < 15_000) await new Promise((r) => setTimeout(r, 120));
+            router.push(returnTo);
+          }
         }}
       />
 
@@ -306,7 +317,7 @@ export default function ApartamentosPage() {
   );
 }
 
-function ApartmentForm({ open, apartment, onClose, onSave }: { open: boolean; apartment: Apartment | null; onClose: () => void; onSave: (a: Apartment) => void }) {
+function ApartmentForm({ open, apartment, initial, onClose, onSave }: { open: boolean; apartment: Apartment | null; initial?: { block?: string; number?: string }; onClose: () => void; onSave: (a: Apartment) => void }) {
   const residents = useDemoStore((s) => s.residents);
   const apartments = useDemoStore((s) => s.apartments);
   const {
@@ -318,7 +329,7 @@ function ApartmentForm({ open, apartment, onClose, onSave }: { open: boolean; ap
     resolver: zodResolver(schema),
     defaultValues: apartment
       ? { ...apartment, residentId: apartment.residentId ?? "", notes: apartment.notes ?? "" }
-      : { block: "01", number: "", typology: "T2", floor: 1, status: "disponivel", active: true, provisional: false, ownerName: "", residentId: "", notes: "" },
+      : { block: initial?.block && BLOCKS.includes(initial.block) ? initial.block : "01", number: initial?.number ?? "", typology: "T2", floor: Math.max(1, Number((initial?.number ?? "1")[0]) || 1), status: "disponivel", active: true, provisional: false, ownerName: "", residentId: "", notes: "" },
   });
 
   const submit = (d: FormData) => {
