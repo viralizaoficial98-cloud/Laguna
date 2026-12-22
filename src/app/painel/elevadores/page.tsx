@@ -7,7 +7,7 @@ import type { Elevator, ElevatorStatus } from "@/types";
 import { useDemoStore } from "@/store/demo-store";
 import { useCurrentResident } from "@/hooks/use-session";
 import { can } from "@/config/permissions";
-import { BLOCKS } from "@/data/management";
+import { useBlockCodes } from "@/hooks/use-blocks";
 import { formatDate, formatDateTime, uid } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -251,6 +251,7 @@ function ElevatorDetail({ elevator, canManage, showHistory, onClose }: { elevato
 }
 
 function ElevatorForm({ open, elevator, onClose }: { open: boolean; elevator: Elevator | null; onClose: () => void }) {
+  const blockCodes = useBlockCodes();
   const saveElevator = useDemoStore((s) => s.saveElevator);
   const elevators = useDemoStore((s) => s.elevators);
   const [block, setBlock] = useState(elevator?.block ?? "01");
@@ -288,7 +289,7 @@ function ElevatorForm({ open, elevator, onClose }: { open: boolean; elevator: El
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Bloco">
           <Select value={block} onChange={(e) => setBlock(e.target.value)}>
-            {BLOCKS.map((b) => (
+            {blockCodes.map((b) => (
               <option key={b} value={b}>
                 Bloco {b}
               </option>

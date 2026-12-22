@@ -49,6 +49,11 @@ import {
   IdCard,
   Sheet,
   UserCheck,
+  Blocks,
+  Globe,
+  Images,
+  Info,
+  Phone,
   type LucideIcon,
 } from "lucide-react";
 import type { Role } from "@/types";
@@ -77,6 +82,18 @@ const STAFF: Role[] = ["administrador", "gestor", "financeiro"];
 const EXP: Role[] = ["administrador", "financeiro", "assistente"];
 /** Gestão de Pessoal (permissões staff.* / payroll.* verificadas no servidor). */
 const HR: Role[] = ["administrador", "assistente"];
+
+/** Conteúdo do site público, organizado por página (ver src/config/site-content.ts). */
+function SITE_ITEMS(roles: Role[]): AppNavItem[] {
+  return [
+    { href: "/painel/site/inicio", label: "Página inicial", icon: Globe, roles },
+    { href: "/painel/site/sobre", label: "Sobre / apresentação", icon: Info, roles },
+    { href: "/painel/site/infraestruturas", label: "Infraestruturas", icon: Trees, roles },
+    { href: "/painel/site/galeria", label: "Galeria", icon: Images, roles },
+    { href: "/painel/site/contactos", label: "Contactos", icon: Phone, roles },
+    { href: "/painel/site/comunicados", label: "Comunicados públicos", icon: Megaphone, roles },
+  ];
+}
 
 export const appNavigation: AppNavGroup[] = [
   {
@@ -108,7 +125,8 @@ export const appNavigation: AppNavGroup[] = [
   {
     label: "Gestão",
     items: [
-      { href: "/painel/apartamentos", label: "Blocos e apartamentos", icon: Building2, roles: ADM },
+      { href: "/painel/blocos", label: "Blocos", icon: Blocks, roles: ADM },
+      { href: "/painel/apartamentos", label: "Blocos e apartamentos", icon: Building2, roles: ADM, labelFor: { administrador: "Fracções / apartamentos" } },
       { href: "/painel/pedidos-acesso", label: "Pedidos de acesso", icon: UserCheck, roles: ADM },
       { href: "/painel/fraccoes", label: "Fracções", icon: Building, roles: ["administrador", "financeiro"] },
       { href: "/painel/proprietarios", label: "Proprietários", icon: KeySquare, roles: ADM },
@@ -166,6 +184,10 @@ export const appNavigation: AppNavGroup[] = [
     ],
   },
   {
+    label: "Conteúdo do Site",
+    items: SITE_ITEMS(ADM),
+  },
+  {
     label: "Administração",
     items: [
       { href: "/painel/utilizadores", label: "Gestão de Utilizadores", icon: UserCog, roles: OPS },
@@ -202,7 +224,8 @@ export const gestorNavigation: AppNavGroup[] = [
     items: [
       { href: "/painel/pedidos-acesso", label: "Pedidos de acesso", icon: UserCheck, roles: G },
       { href: "/painel/fraccoes", label: "Fracções", icon: Building, roles: G },
-      { href: "/painel/apartamentos", label: "Blocos e apartamentos", icon: Building2, roles: G },
+      { href: "/painel/blocos", label: "Blocos", icon: Blocks, roles: G },
+      { href: "/painel/apartamentos", label: "Fracções / apartamentos", icon: Building2, roles: G },
       { href: "/painel/proprietarios", label: "Proprietários", icon: KeySquare, roles: G },
       { href: "/painel/inquilinos", label: "Moradores e inquilinos", icon: ContactRound, roles: G },
       { href: "/painel/moradores", label: "Cadastro de moradores", icon: Users, roles: G },
@@ -258,6 +281,7 @@ export const gestorNavigation: AppNavGroup[] = [
       { href: "/painel/portaria", label: "Portaria e visitas", icon: DoorOpen, roles: G },
     ],
   },
+  { label: "Conteúdo do Site", items: SITE_ITEMS(G) },
   {
     label: "Administração",
     items: [
@@ -271,8 +295,30 @@ export const gestorNavigation: AppNavGroup[] = [
   { label: "Conta", items: [{ href: "/painel/perfil", label: "Meu Perfil", icon: UserRound, roles: G }] },
 ];
 
+/**
+ * Menu do Administrador de Configuração: painel simples com os cadastros do condomínio e o conteúdo do site.
+ * Sem finanças, quotas, recibos, despesas, pessoal, assinaturas, pedidos de acesso ou gestão de utilizadores.
+ */
+const C: Role[] = ["configurador"];
+export const configNavigation: AppNavGroup[] = [
+  { label: "Geral", items: [{ href: "/painel", label: "Painel de configuração", icon: LayoutDashboard, roles: C }] },
+  {
+    label: "Cadastros do Condomínio",
+    items: [
+      { href: "/painel/blocos", label: "Blocos", icon: Blocks, roles: C },
+      { href: "/painel/apartamentos", label: "Fracções / apartamentos", icon: Building2, roles: C },
+      { href: "/painel/proprietarios", label: "Proprietários", icon: KeySquare, roles: C },
+      { href: "/painel/inquilinos", label: "Moradores e inquilinos", icon: ContactRound, roles: C },
+      { href: "/painel/moradores", label: "Cadastro de moradores", icon: Users, roles: C },
+    ],
+  },
+  { label: "Conteúdo do Site", items: SITE_ITEMS(C) },
+  { label: "Conta", items: [{ href: "/painel/perfil", label: "Meu Perfil", icon: UserRound, roles: C }] },
+];
+
 export function navForRole(role: Role): AppNavGroup[] {
   if (role === "gestor") return gestorNavigation;
+  if (role === "configurador") return configNavigation;
   return appNavigation
     .map((g) => ({
       ...g,
@@ -289,16 +335,19 @@ const ROUTE_PERMISSIONS: { prefix: string; permission: Permission }[] = [
   { prefix: "/painel/declaracoes/assinados", permission: "declarations.manage" },
   { prefix: "/painel/executivo", permission: "executive.view" },
   { prefix: "/painel/despesas/familias", permission: "expenses.view" },
+  { prefix: "/painel/site", permission: "site.content.edit" },
+  { prefix: "/painel/blocos", permission: "blocks.manage" },
 ];
 /** Rotas disponíveis para todos os perfis autenticados. */
 const ROUTE_ANY = ["/painel/notificacoes"];
+
 
 /** Verifica se o perfil pode aceder a um caminho do painel. */
 export function canAccess(role: Role, pathname: string) {
   if (ROUTE_ANY.includes(pathname)) return true;
   const rule = ROUTE_PERMISSIONS.find((r) => pathname === r.prefix || pathname.startsWith(r.prefix + "/"));
   if (rule) return can(role, rule.permission);
-  const items = [...appNavigation, ...gestorNavigation].flatMap((g) => g.items).filter((i) => pathname === i.href || pathname.startsWith(i.href + "/"));
+  const items = [...appNavigation, ...gestorNavigation, ...configNavigation].flatMap((g) => g.items).filter((i) => pathname === i.href || pathname.startsWith(i.href + "/"));
   if (items.length === 0) return true;
   const longest = Math.max(...items.map((i) => i.href.length));
   // a mesma rota pode aparecer em grupos diferentes (ex.: Ocorrências para morador e gestor)

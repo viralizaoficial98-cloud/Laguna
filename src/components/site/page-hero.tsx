@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { SiteImage as Image } from "@/components/site/site-image";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 

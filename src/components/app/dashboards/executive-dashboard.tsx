@@ -26,7 +26,7 @@ import type { Session } from "@/types";
 import { useDemoStore } from "@/store/demo-store";
 import { CURRENT_PERIOD, useFinance } from "@/hooks/use-finance";
 import { useOperations } from "@/hooks/use-operations";
-import { BLOCKS } from "@/data/management";
+import { useBlocks } from "@/hooks/use-blocks";
 import { formatKz, parseQuarter, todayISO } from "@/lib/utils";
 
 const CURRENT_DATE = todayISO();
@@ -50,6 +50,7 @@ export function ExecutiveDashboard({ session }: { session: Session }) {
   const cur = parseQuarter(CURRENT_PERIOD);
   const [period, setPeriod] = useState<PeriodValue>({ year: cur.year, quarter: cur.quarter });
   const apartments = useDemoStore((s) => s.apartments);
+  const { activeCodes: activeBlocks } = useBlocks();
   const residents = useDemoStore((s) => s.residents);
   const reservations = useDemoStore((s) => s.reservations);
   const moveOuts = useDemoStore((s) => s.moveOuts);
@@ -89,7 +90,7 @@ export function ExecutiveDashboard({ session }: { session: Session }) {
         <StatCard index={0} label="Total de apartamentos" value={active.length} icon={Building2} hint={`${apartments.filter((a) => a.provisional).length} em cadastro provisório`} />
         <StatCard index={1} label="Total de moradores" value={residents.length} icon={Users} tone="info" hint={`${residents.filter((r) => r.status === "activo").length} activos`} />
         <StatCard index={2} label="Taxa de ocupação" value={`${active.length ? Math.round((occupied / active.length) * 100) : 0}%`} icon={Percent} tone="navy" hint={`${occupied} fracções ocupadas`} />
-        <StatCard index={3} label="Total de blocos" value={BLOCKS.length} icon={Landmark} tone="gold" hint="Blocos 01 a 10" />
+        <StatCard index={3} label="Total de blocos" value={activeBlocks.length} icon={Landmark} tone="gold" hint={activeBlocks.length ? `Blocos ${activeBlocks[0]} a ${activeBlocks.at(-1)}` : "Sem blocos registados"} />
       </div>
 
       <h2 className="mt-6 mb-3 text-xs font-semibold tracking-[0.2em] text-graphite-400 uppercase">Financeiro · {label}</h2>

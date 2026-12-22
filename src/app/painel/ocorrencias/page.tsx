@@ -9,7 +9,7 @@ import { useDemoStore, aptLabel } from "@/store/demo-store";
 import { useCurrentResident } from "@/hooks/use-session";
 import { useOperations } from "@/hooks/use-operations";
 import { can } from "@/config/permissions";
-import { BLOCKS } from "@/data/management";
+import { useBlockCodes } from "@/hooks/use-blocks";
 import { GESTOR_NAME, OCCURRENCE_CATEGORIES, TEAMS } from "@/data/operations";
 import { cn, formatDateTime, includesText, uid } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
@@ -31,6 +31,7 @@ const STATUSES: OccurrenceStatus[] = ["aberta", "em_analise", "em_execucao", "re
 const ASSIGNEES = [GESTOR_NAME, ...TEAMS.limpeza, ...TEAMS.jardinagem, ...TEAMS.manutencao];
 
 export default function OcorrenciasPage() {
+  const blockCodes = useBlockCodes();
   const params = useSearchParams();
   const router = useRouter();
   const { session } = useCurrentResident();
@@ -156,7 +157,7 @@ export default function OcorrenciasPage() {
             {!isResident && (
               <Select value={block} onChange={(e) => setBlock(e.target.value)} className="sm:w-36" aria-label="Bloco">
                 <option value="">Blocos</option>
-                {BLOCKS.map((b) => (
+                {blockCodes.map((b) => (
                   <option key={b} value={b}>
                     Bloco {b}
                   </option>
@@ -281,6 +282,7 @@ function ResidentForm({ onClose }: { onClose: () => void }) {
 }
 
 function ManagerForm({ onClose }: { onClose: () => void }) {
+  const blockCodes = useBlockCodes();
   const save = useDemoStore((s) => s.saveOccurrence);
   const { session } = useCurrentResident();
   const [title, setTitle] = useState("");
@@ -341,7 +343,7 @@ function ManagerForm({ onClose }: { onClose: () => void }) {
         <Field label="Bloco">
           <Select value={block} onChange={(e) => setBlock(e.target.value)}>
             <option value="">Área comum</option>
-            {BLOCKS.map((b) => (
+            {blockCodes.map((b) => (
               <option key={b} value={b}>
                 Bloco {b}
               </option>

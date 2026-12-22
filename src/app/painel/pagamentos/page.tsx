@@ -11,7 +11,7 @@ import { roleLabels } from "@/data/users";
 import { useFinance } from "@/hooks/use-finance";
 import { useApi } from "@/hooks/use-api";
 import { formKey } from "@/lib/api-client";
-import { BLOCKS } from "@/data/management";
+import { useBlockCodes } from "@/hooks/use-blocks";
 import { currentQuarter, downloadCsv, formatDate, formatKz, formatQuarter, includesText, parseQuarter } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card } from "@/components/ui/card";
@@ -62,6 +62,7 @@ function initialFilters() {
 }
 
 export default function PagamentosPage() {
+  const blockCodes = useBlockCodes();
   const session = useSession();
   const quotas = useDemoStore((s) => s.quotas);
   const payments = useDemoStore((s) => s.payments);
@@ -270,7 +271,7 @@ export default function PagamentosPage() {
           <div className="grid grid-cols-2 gap-2 sm:flex">
             <Select value={block} onChange={(e) => setBlock(e.target.value)} className="sm:w-36" aria-label="Bloco">
               <option value="">Todos os blocos</option>
-              {BLOCKS.map((b) => (
+              {blockCodes.map((b) => (
                 <option key={b} value={b}>
                   Bloco {b}
                 </option>

@@ -2,33 +2,44 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
-import Image from "next/image";
+import { SiteImage as Image } from "@/components/site/site-image";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { heroSlides } from "@/data/gallery";
 import { buttonClass } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const DURATION = 7000;
 
-export function HeroSlider() {
+export interface HeroSlide {
+  id: string;
+  image: { src: string; alt: string };
+  eyebrow: string;
+  title: string;
+  highlight: string;
+  text: string;
+  ctaLabel: string;
+  ctaHref: string;
+}
+
+export function HeroSlider({ slides: heroSlides }: { slides: HeroSlide[] }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const slide = heroSlides[index];
 
-  const go = useCallback((dir: number) => setIndex((i) => (i + dir + heroSlides.length) % heroSlides.length), []);
+  const count = heroSlides.length;
+  const go = useCallback((dir: number) => setIndex((i) => (count ? (i + dir + count) % count : 0)), [count]);
 
   useEffect(() => {
-    if (paused) return;
+    if (paused || count < 2) return;
     const t = setTimeout(() => go(1), DURATION);
     return () => clearTimeout(t);
-  }, [index, paused, go]);
+  }, [index, paused, go, count]);
 
   return (
     <section className="relative h-[100svh] min-h-[620px] overflow-hidden bg-navy-950" aria-roledescription="carrossel" aria-label="Fotografias do Residencial Laguna">
       <AnimatePresence mode="sync">
-        <motion.div key={slide.image} className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 1.2, ease: "easeInOut" }}>
-          <Image src={slide.image} alt="" fill sizes="100vw" quality={85} className="animate-kenburns object-cover" preload={index === 0} />
+        <motion.div key={slide.id} className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 1.2, ease: "easeInOut" }}>
+          <Image src={slide.image.src} alt={slide.image.alt} fill sizes="100vw" quality={85} className="animate-kenburns object-cover" preload={index === 0} />
         </motion.div>
       </AnimatePresence>
 
@@ -44,16 +55,18 @@ export function HeroSlider() {
             </motion.p>
             <motion.h1 variants={item} className="font-display text-5xl leading-[0.95] font-medium text-white sm:text-7xl lg:text-[5.5rem]">
               {slide.title}
-              <span className="mt-2 block text-gold-300 italic">{slide.highlight}</span>
+              {slide.highlight && <span className="mt-2 block text-gold-300 italic">{slide.highlight}</span>}
             </motion.h1>
             <motion.p variants={item} className="mt-7 max-w-xl text-base leading-relaxed text-white/80 sm:text-lg">
               {slide.text}
             </motion.p>
             <motion.div variants={item} className="mt-10 flex flex-wrap gap-3">
-              <Link href={slide.cta.href} className={buttonClass("gold", "lg", "group")}>
-                {slide.cta.label}
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-              </Link>
+              {slide.ctaLabel && slide.ctaHref && (
+                <Link href={slide.ctaHref} className={buttonClass("gold", "lg", "group")}>
+                  {slide.ctaLabel}
+                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                </Link>
+              )}
               <Link href="/contactos" className={buttonClass("outline", "lg", "border-white/30 bg-white/5 text-white backdrop-blur hover:border-white hover:bg-white/15")}>
                 Contactos
               </Link>
@@ -67,7 +80,7 @@ export function HeroSlider() {
         <div className="container-site flex items-end justify-between gap-6 pb-8">
           <div className="flex items-center gap-2 sm:gap-3">
             {heroSlides.map((s, i) => (
-              <button key={s.image} onClick={() => setIndex(i)} className="group py-3" aria-label={`Ir para o slide ${i + 1}`} aria-current={i === index}>
+              <button key={s.id} onClick={() => setIndex(i)} className="group py-3" aria-label={`Ir para o slide ${i + 1}`} aria-current={i === index}>
                 <span className="relative block h-[3px] w-7 overflow-hidden rounded-full bg-white/25 sm:w-16">
                   {i === index && (
                     <motion.span

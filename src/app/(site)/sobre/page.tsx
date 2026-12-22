@@ -1,88 +1,75 @@
 import type { Metadata } from "next";
-import Image from "next/image";
+import { SiteImage as Image } from "@/components/site/site-image";
 import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
 import { PageHero } from "@/components/site/page-hero";
 import { Reveal } from "@/components/site/reveal";
 import { SectionHeading } from "@/components/site/section-heading";
 import { buttonClass } from "@/components/ui/button";
-import { siteStats } from "@/config/site";
+import { items, paragraphs, pic, shown, siteContent, txt } from "@/server/site-data";
 
 export const metadata: Metadata = { title: "Sobre", description: "Conheça o Residencial Laguna, condomínio residencial em Talatona, Luanda." };
 
-const characteristics = [
-  "Edifícios residenciais de vários pisos organizados em torno de um espaço central",
-  "Piscina principal com ilha ajardinada e palmeira",
-  "Piscina infantil independente",
-  "Solário com espreguiçadeiras e zonas de estar com guarda-sóis",
-  "Palmeiras, vasos ornamentais e pérgola em madeira",
-  "Entrada principal com portão e sinalética do condomínio",
-];
+export const revalidate = 3600;
 
-const values = [
-  { title: "Conforto", text: "Espaços comuns cuidados e pensados para o descanso e o convívio." },
-  { title: "Segurança", text: "Acesso organizado através da entrada principal do condomínio." },
-  { title: "Organização", text: "Uma gestão transparente, com comunicação digital entre a administração e os moradores." },
-  { title: "Comunidade", text: "Um ambiente residencial que valoriza a boa convivência entre vizinhos." },
-];
-
-export default function SobrePage() {
+export default async function SobrePage() {
+  const [c, inicio] = await Promise.all([siteContent("sobre"), siteContent("inicio")]);
+  const ap = c.apresentacao;
+  const characteristics = items(c.caracteristicas).map((x) => String(x.text ?? ""));
+  const values = items(c.valores).map((v) => ({ title: String(v.title ?? ""), text: String(v.text ?? "") }));
+  const siteStats = items(inicio.indicadores).map((s) => ({ label: String(s.label ?? ""), value: s.value ? String(s.value) : null, hint: String(s.hint ?? "") }));
+  const [i1, i2, i3] = [pic(ap, "image1"), pic(ap, "image2"), pic(ap, "image3")];
+  const ind = c.indicadores;
   return (
     <>
-      <PageHero
-        image="/images/laguna/lazer/piscina-vista-geral.webp"
-        eyebrow="Sobre nós"
-        title="Residencial Laguna"
-        description="Um condomínio residencial em Talatona, Luanda, onde a tranquilidade e a modernidade se encontram."
-        crumbs={[{ label: "Sobre" }]}
-      />
+      <PageHero image={pic(c.hero, "image")?.src ?? "/images/laguna/lazer/piscina-vista-geral.webp"} eyebrow={txt(c.hero, "eyebrow")} title={txt(c.hero, "title")} description={txt(c.hero, "description")} crumbs={[{ label: "Sobre" }]} />
 
+      {shown(ap) && (
       <section className="py-24">
         <div className="container-site grid gap-16 lg:grid-cols-2">
           <div>
             <SectionHeading
               className="mb-8"
-              eyebrow="Apresentação"
+              eyebrow={txt(ap, "eyebrow")}
               title={
                 <>
-                  Viver em Talatona, <em className="text-gold-600">com qualidade</em>
+                  {txt(ap, "title")} {txt(ap, "highlight") && <em className="text-gold-600">{txt(ap, "highlight")}</em>}
                 </>
               }
             />
             <div className="space-y-5 text-base leading-relaxed text-graphite-600">
-              <p>
-                O Residencial Laguna é um condomínio residencial localizado em Talatona, na zona de Luanda Sul. Os edifícios residenciais
-                desenvolvem-se em torno de um espaço central de lazer, onde as piscinas, as palmeiras e as zonas de estar criam um ambiente
-                acolhedor e descontraído.
-              </p>
-              <p>
-                O projecto valoriza o conforto, a segurança e a organização, oferecendo aos moradores um lugar onde é possível desfrutar da
-                vida em família e da convivência com os vizinhos, sem sair de casa.
-              </p>
-              <p className="rounded-2xl border border-gold-200 bg-gold-50/60 p-4 text-sm text-gold-900">
-                Nota: o texto institucional definitivo, a história do empreendimento e os dados técnicos (número de blocos, apartamentos, áreas)
-                serão incluídos após validação pela administração do condomínio.
-              </p>
+              {paragraphs(txt(ap, "body")).map((para, k) => (
+                <p key={k}>{para}</p>
+              ))}
+              {txt(ap, "note") && <p className="rounded-2xl border border-gold-200 bg-gold-50/60 p-4 text-sm text-gold-900">{txt(ap, "note")}</p>}
             </div>
           </div>
           <Reveal className="grid grid-cols-2 gap-4">
-            <div className="relative col-span-2 aspect-[16/10] overflow-hidden rounded-3xl shadow-lift">
-              <Image src="/images/laguna/lazer/piscina-e-deck.webp" alt="Deck da piscina do Residencial Laguna" fill sizes="(min-width:1024px) 45vw, 100vw" className="object-cover" />
-            </div>
-            <div className="relative aspect-square overflow-hidden rounded-3xl shadow-soft">
-              <Image src="/images/laguna/fachadas/edificio-residencial.webp" alt="Edifício residencial" fill sizes="25vw" className="object-cover" />
-            </div>
-            <div className="relative aspect-square overflow-hidden rounded-3xl shadow-soft">
-              <Image src="/images/laguna/areas-exteriores/pergola-e-jardim.webp" alt="Pérgola e jardim" fill sizes="25vw" className="object-cover" />
-            </div>
+            {i1 && (
+              <div className="relative col-span-2 aspect-[16/10] overflow-hidden rounded-3xl shadow-lift">
+                <Image src={i1.src} alt={i1.alt} fill sizes="(min-width:1024px) 45vw, 100vw" className="object-cover" />
+              </div>
+            )}
+            {i2 && (
+              <div className="relative aspect-square overflow-hidden rounded-3xl shadow-soft">
+                <Image src={i2.src} alt={i2.alt} fill sizes="25vw" className="object-cover" />
+              </div>
+            )}
+            {i3 && (
+              <div className="relative aspect-square overflow-hidden rounded-3xl shadow-soft">
+                <Image src={i3.src} alt={i3.alt} fill sizes="25vw" className="object-cover" />
+              </div>
+            )}
           </Reveal>
         </div>
       </section>
+      )}
 
+      {shown(c.caracteristicas) && (
       <section className="bg-graphite-50 py-24">
         <div className="container-site grid gap-16 lg:grid-cols-5">
           <div className="lg:col-span-2">
-            <SectionHeading className="mb-6" eyebrow="Características" title="O que distingue o condomínio" description="Características confirmadas a partir das fotografias reais." />
+            <SectionHeading className="mb-6" eyebrow={txt(c.caracteristicas, "eyebrow")} title={txt(c.caracteristicas, "title")} description={txt(c.caracteristicas, "description")} />
           </div>
           <ul className="grid gap-4 sm:grid-cols-2 lg:col-span-3">
             {characteristics.map((c, i) => (
@@ -96,14 +83,16 @@ export default function SobrePage() {
           </ul>
         </div>
       </section>
+      )}
 
+      {shown(c.valores) && (
       <section className="py-24">
         <div className="container-site">
-          <SectionHeading align="center" eyebrow="Valores" title="Um condomínio com propósito" />
+          <SectionHeading align="center" eyebrow={txt(c.valores, "eyebrow")} title={txt(c.valores, "title")} />
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {values.map((v, i) => (
               <Reveal key={v.title} delay={i * 0.08} className="group rounded-3xl border border-graphite-100 p-8 transition-all duration-500 hover:-translate-y-1 hover:border-navy-900 hover:bg-navy-900 hover:shadow-lift">
-                <p className="font-display text-5xl text-gold-500">0{i + 1}</p>
+                <p className="font-display text-5xl text-gold-500">{String(i + 1).padStart(2, "0")}</p>
                 <p className="mt-6 font-display text-2xl text-navy-900 transition-colors group-hover:text-white">{v.title}</p>
                 <p className="mt-2 text-sm leading-relaxed text-graphite-500 transition-colors group-hover:text-navy-100">{v.text}</p>
               </Reveal>
@@ -111,7 +100,9 @@ export default function SobrePage() {
           </div>
         </div>
       </section>
+      )}
 
+      {shown(ind) && (
       <section className="bg-navy-950 py-20">
         <div className="container-site">
           <div className="grid gap-px overflow-hidden rounded-3xl bg-white/10 sm:grid-cols-2 lg:grid-cols-4">
@@ -124,15 +115,20 @@ export default function SobrePage() {
             ))}
           </div>
           <div className="mt-12 flex flex-wrap justify-center gap-3">
-            <Link href="/infraestruturas" className={buttonClass("gold", "lg", "group")}>
-              Ver infraestruturas <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </Link>
-            <Link href="/galeria" className={buttonClass("outline", "lg", "border-white/25 bg-transparent text-white hover:bg-white/10")}>
-              Galeria de fotografias
-            </Link>
+            {txt(ind, "button1Label") && txt(ind, "button1Href") && (
+              <Link href={txt(ind, "button1Href")} className={buttonClass("gold", "lg", "group")}>
+                {txt(ind, "button1Label")} <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              </Link>
+            )}
+            {txt(ind, "button2Label") && txt(ind, "button2Href") && (
+              <Link href={txt(ind, "button2Href")} className={buttonClass("outline", "lg", "border-white/25 bg-transparent text-white hover:bg-white/10")}>
+                {txt(ind, "button2Label")}
+              </Link>
+            )}
           </div>
         </div>
       </section>
+      )}
     </>
   );
 }

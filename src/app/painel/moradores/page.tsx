@@ -58,6 +58,8 @@ export default function MoradoresPage() {
   const deleteResident = useDemoStore((s) => s.deleteResident);
   const session = useSession();
   const canManage = can(session?.role, "residents.manage");
+  // correcção cadastral (Administrador de Configuração): edita dados, sem eliminar nem mudar a fracção de um morador existente
+  const canEdit = canManage || can(session?.role, "residents.cadastre");
 
   const [q, setQ] = useState(params.get("q") ?? "");
   const [tab, setTab] = useState<"todos" | "activo" | "inactivo">("todos");
@@ -80,9 +82,9 @@ export default function MoradoresPage() {
       <PageHeader
         eyebrow="Gestão"
         title="Moradores"
-        description={canManage ? "Cadastro, perfis, associação a apartamentos e dependentes." : "Consulta de moradores e contactos para a gestão operacional."}
+        description={canManage ? "Cadastro, perfis, associação a apartamentos e dependentes." : canEdit ? "Correcção dos dados cadastrais dos moradores. A associação a outra fracção e as contas de acesso são geridas pelos perfis autorizados." : "Consulta de moradores e contactos para a gestão operacional."}
         actions={
-          canManage && (
+          canEdit && (
             <Button onClick={() => setEditing("new")}>
               <UserPlus className="h-4 w-4" /> Novo morador
             </Button>
@@ -141,15 +143,15 @@ export default function MoradoresPage() {
                   <IconBtn label="Ver perfil" onClick={() => setViewing(r)}>
                     <Eye className="h-4 w-4" />
                   </IconBtn>
+                  {canEdit && (
+                    <IconBtn label="Editar" onClick={() => setEditing(r)}>
+                      <Pencil className="h-4 w-4" />
+                    </IconBtn>
+                  )}
                   {canManage && (
-                    <>
-                      <IconBtn label="Editar" onClick={() => setEditing(r)}>
-                        <Pencil className="h-4 w-4" />
-                      </IconBtn>
-                      <IconBtn label="Eliminar" danger onClick={() => setDeleting(r)}>
-                        <Trash2 className="h-4 w-4" />
-                      </IconBtn>
-                    </>
+                    <IconBtn label="Eliminar" danger onClick={() => setDeleting(r)}>
+                      <Trash2 className="h-4 w-4" />
+                    </IconBtn>
                   )}
                 </div>
               ),
@@ -163,15 +165,21 @@ export default function MoradoresPage() {
         open={editing !== null}
         resident={editing === "new" ? null : editing}
         onClose={() => setEditing(null)}
+        lockApartment={!canManage}
         onSave={(r) => {
           const exists = residents.some((x) => x.id === r.id);
-          saveResident(r);
-          toast.success(exists ? "Morador actualizado" : "Morador registado", { description: "Alterações locais (demo)." });
+          try {
+            saveResident(r);
+          } catch (e) {
+            toast.error((e as Error).message);
+            return;
+          }
+          toast.success(exists ? "Morador actualizado" : "Morador registado");
           setEditing(null);
         }}
       />
 
-      <Modal open={!!viewing} onClose={() => setViewing(null)} size="lg" title="Perfil do morador" footer={viewing && canManage && <Button onClick={() => { setEditing(viewing); setViewing(null); }}><Pencil className="h-4 w-4" /> Editar</Button>}>
+      <Modal open={!!viewing} onClose={() => setViewing(null)} size="lg" title="Perfil do morador" footer={viewing && canEdit && <Button onClick={() => { setEditing(viewing); setViewing(null); }}><Pencil className="h-4 w-4" /> Editar</Button>}>
         {viewing && (
           <div>
             <div className="flex flex-wrap items-center gap-4">
@@ -223,7 +231,7 @@ export default function MoradoresPage() {
   );
 }
 
-function ResidentForm({ open, resident, onClose, onSave }: { open: boolean; resident: Resident | null; onClose: () => void; onSave: (r: Resident) => void }) {
+function ResidentForm({ open, resident, lockApartment, onClose, onSave }: { open: boolean; resident: Resident | null; lockApartment?: boolean; onClose: () => void; onSave: (r: Resident) => void }) {
   const apartments = useDemoStore((s) => s.apartments);
   const {
     register,
@@ -242,7 +250,8 @@ function ResidentForm({ open, resident, onClose, onSave }: { open: boolean; resi
     onSave({
       ...d,
       id: resident?.id ?? uid("res"),
-      apartmentId: d.apartmentId || undefined,
+      // campo bloqueado (não é enviado pelo formulário): mantém a fracção actual
+      apartmentId: lockApartment && resident ? resident.apartmentId : d.apartmentId || undefined,
       notes: d.notes || undefined,
     });
 
@@ -274,8 +283,8 @@ function ResidentForm({ open, resident, onClose, onSave }: { open: boolean; resi
           <Field label="Telefone" hint="Opcional" error={errors.phone?.message}>
             <Input type="tel" {...register("phone")} invalid={!!errors.phone} />
           </Field>
-          <Field label="Apartamento">
-            <Select {...register("apartmentId")}>
+          <Field label="Apartamento" hint={lockApartment && resident ? "A mudança de fracção é feita pelos perfis autorizados (Moradores / Pedidos de acesso)." : undefined}>
+            <Select {...register("apartmentId")} disabled={!!(lockApartment && resident)}>
               <option value="">— Não associado —</option>
               {apartments.map((a) => (
                 <option key={a.id} value={a.id}>

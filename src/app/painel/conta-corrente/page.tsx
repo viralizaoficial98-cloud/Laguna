@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useDemoStore } from "@/store/demo-store";
-import { BLOCKS } from "@/data/management";
+import { useBlockCodes } from "@/hooks/use-blocks";
 import { computeAccount } from "@/lib/account";
 import { formatKz } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
@@ -14,6 +14,7 @@ import { DataTable } from "@/components/ui/data-table";
 import { AccountStatement } from "@/components/app/widgets/account-statement";
 
 export default function ContaCorrentePage() {
+  const blockCodes = useBlockCodes();
   const apartments = useDemoStore((s) => s.apartments);
   const residents = useDemoStore((s) => s.residents);
   const quotas = useDemoStore((s) => s.quotas);
@@ -43,7 +44,7 @@ export default function ContaCorrentePage() {
         <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-end">
           <Field label="Bloco" className="sm:w-40">
             <Select value={block} onChange={(e) => setBlock(e.target.value)}>
-              {BLOCKS.map((b) => (
+              {blockCodes.map((b) => (
                 <option key={b} value={b}>
                   Bloco {b}
                 </option>

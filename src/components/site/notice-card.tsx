@@ -1,5 +1,5 @@
 import { ArrowUpRight, CalendarDays, FlaskConical } from "lucide-react";
-import Image from "next/image";
+import { SiteImage as Image } from "@/components/site/site-image";
 import Link from "next/link";
 import type { PublicNotice } from "@/types";
 import { formatDate } from "@/lib/utils";

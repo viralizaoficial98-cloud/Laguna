@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useDemoStore } from "@/store/demo-store";
-import { BLOCKS } from "@/data/management";
+import { useBlockCodes } from "@/hooks/use-blocks";
 import { OCCURRENCE_CATEGORIES } from "@/data/operations";
 import { todayISO } from "@/lib/utils";
 import type { OpsArea, OpsTask } from "@/types";
@@ -28,6 +28,7 @@ export function taskState(t: OpsTask, today = todayISO()) {
  * ocorrências e actividades) para o dashboard de Nelson Rodrigues e para a supervisão de José Leiria.
  */
 export function useOperations(filter: OpsFilter = {}) {
+  const blockCodes = useBlockCodes();
   const elevators = useDemoStore((s) => s.elevators);
   const occurrences = useDemoStore((s) => s.occurrences);
   const tasks = useDemoStore((s) => s.opsTasks);
@@ -88,7 +89,7 @@ export function useOperations(filter: OpsFilter = {}) {
         urgent: openOcc.filter((o) => o.priority === "urgente").length,
         resolved: occ.filter((o) => o.status === "resolvida").length,
         avgResolutionDays,
-        byBlock: BLOCKS.map((b) => ({ label: b, abertas: openOcc.filter((o) => o.block === b).length, resolvidas: occ.filter((o) => o.block === b && o.status === "resolvida").length })),
+        byBlock: blockCodes.map((b) => ({ label: b, abertas: openOcc.filter((o) => o.block === b).length, resolvidas: occ.filter((o) => o.block === b && o.status === "resolvida").length })),
         byPriority: (["urgente", "alta", "media", "baixa"] as const).map((p) => ({ key: p, value: occ.filter((o) => o.priority === p).length })),
         byCategory: OCCURRENCE_CATEGORIES.map((c) => ({ label: c, value: occ.filter((o) => o.category === c).length })).filter((x) => x.value > 0),
         byStatus: (["aberta", "em_analise", "em_execucao", "resolvida"] as const).map((s) => ({ key: s, value: occ.filter((o) => o.status === s).length })),
@@ -111,5 +112,5 @@ export function useOperations(filter: OpsFilter = {}) {
       planCompliance: dueTasks.length ? dueTasks.filter((t) => t.status === "concluida").length / dueTasks.length : 1,
       teams,
     };
-  }, [elevators, occurrences, tasks, from, to, block]);
+  }, [elevators, occurrences, tasks, from, to, block, blockCodes]);
 }

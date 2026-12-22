@@ -15,6 +15,25 @@ const method = z.enum(["transferencia", "multicaixa", "deposito", "numerario"]);
 const guests = z.array(z.object({ id, name: text(160).min(1), phone: text(40).optional() })).max(500);
 
 const SCHEMAS: Partial<Record<string, z.ZodType>> = {
+  saveBlock: z.tuple([z.object({ id: text(64), code: text(8), name: text(120).optional(), description: text(2000).optional(), active: z.boolean() }).strict()]),
+  deleteBlock: z.tuple([id]),
+  saveApartment: z.tuple([
+    z
+      .object({
+        id: text(64),
+        block: text(8).min(1),
+        number: text(12).min(1),
+        floor: z.number().int().min(-5).max(200),
+        typology: z.enum(["T2", "Duplex"]),
+        status: z.enum(["ocupado", "disponivel", "manutencao"]),
+        active: z.boolean(),
+        provisional: z.boolean(),
+        ownerName: text(160),
+        residentId: id.optional(),
+        notes: text().optional(),
+      })
+      .passthrough(),
+  ]),
   submitPayment: z.tuple([
     z.object({ quotaId: id, apartmentId: id, residentId: id.optional(), amount: money, method, reference: text(120), paidAt: z.string().max(40), proof: file.optional(), note: text().optional() }).passthrough(),
   ]),

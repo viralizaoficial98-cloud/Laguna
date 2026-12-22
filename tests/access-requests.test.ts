@@ -87,7 +87,7 @@ async function main() {
 
   // ————— 1. Página pública e pedido —————
   console.log("\n1 Pedido público");
-  ok("fracções públicas: só bloco e número (base vazia → lista vazia)", JSON.stringify((await anon().req("/api/access-requests/fractions")).data) === JSON.stringify({ fractions: [] }));
+  ok("fracções públicas: só bloco e número (base vazia → lista vazia)", JSON.stringify((await anon().req("/api/access-requests/fractions")).data) === JSON.stringify({ blocks: [], fractions: [] }));
   const A = person("a");
   const r1 = await submit(A);
   const CONF = "O seu pedido foi recebido. A administração irá verificar os seus dados e informar quando o acesso estiver disponível.";
@@ -124,7 +124,15 @@ async function main() {
   const noApt = await ges.req(`/api/access-requests/${reqA.id}/approve`, { method: "POST", json: {} });
   ok("aprovação recusada: fracção não cadastrada (pedido continua pendente)", noApt.status === 409 && noApt.data.code === "fraccao_inexistente" && (await prisma.accessRequest.findUnique({ where: { id: reqA.id } }))?.status === "pendente");
   ok("erro registado para resolução", !!(await prisma.accessRequest.findUnique({ where: { id: reqA.id } }))?.lastError);
-  const mkApt = (block: string, number: string) => ges.action("saveApartment", { id: `apt_${block}_${number}`, block, number, floor: Number(number[0]), typology: "T2", status: "disponivel", active: true, provisional: false, ownerName: "" });
+  const mkAptOnly = (block: string, number: string) => ges.action("saveApartment", { id: `apt_${block}_${number}`, block, number, floor: Number(number[0]), typology: "T2", status: "disponivel", active: true, provisional: false, ownerName: "" });
+  // regista o bloco (se ainda não existir) e cria a fracção
+  const mkApt = async (block: string, number: string) => {
+    if (!(await prisma.block.findUnique({ where: { code: block } }))) await ges.action("saveBlock", { id: `blk_${block}`, code: block, name: `Bloco ${block}`, active: true });
+    return mkAptOnly(block, number);
+  };
+  // cadastro de blocos: a fracção só pode ser criada num bloco registado e activo
+  ok("fracção num bloco não registado é recusada", (await mkAptOnly("03", "402")).status === 422);
+  ok("gestor regista o Bloco 03", (await ges.action("saveBlock", { id: "blk_03", code: "03", name: "Bloco 03", active: true })).status === 200);
   ok("gestor cria a fracção no cadastro autorizado", (await mkApt("03", "402")).status === 200);
   ok("fracção aparece na lista pública (só bloco/número)", JSON.stringify((await anon().req("/api/access-requests/fractions")).data.fractions) === JSON.stringify([{ block: "03", number: "402" }]));
 

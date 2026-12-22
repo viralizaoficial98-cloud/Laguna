@@ -2,13 +2,14 @@
 
 import type { CircularRecipients } from "@/types";
 import { useDemoStore } from "@/store/demo-store";
-import { BLOCKS } from "@/data/management";
+import { useBlockCodes } from "@/hooks/use-blocks";
 import { cn } from "@/lib/utils";
 
 /** Selecção de blocos e apartamentos destinatários de uma circular. */
 export function RecipientsPicker({ value, onChange }: { value: CircularRecipients; onChange: (v: CircularRecipients) => void }) {
+  const blockCodes = useBlockCodes();
   const apartments = useDemoStore((s) => s.apartments);
-  const blocks = Array.from(new Set([...BLOCKS, ...apartments.map((a) => a.block)])).sort();
+  const blocks = Array.from(new Set([...blockCodes, ...apartments.map((a) => a.block)])).sort();
 
   const toggleBlock = (b: string) => {
     const next = { ...value.blocks };

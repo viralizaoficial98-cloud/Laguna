@@ -139,6 +139,8 @@ public/images/
 - `scripts/*` — importação, contas iniciais, ligações de activação, verificação e cópia de segurança.
 - `tests/*` — testes unitários e de integração da API (`test:unit`, `test:api`, `test:gestao`).
 - `docs/ANALISE-GESTAO-NELSON.md` — análise dos três ficheiros Excel, conflitos identificados e plano técnico.
+- `docs/PAINEL-CONFIGURACAO.md` — perfil Administrador de Configuração, cadastro de blocos e fracções, Conteúdo do Site
+  (rascunho, pré-visualização, publicação), criação da primeira conta sem palavras-passe e passos de migração.
 - `docs/AUTO-CADASTRO.md` — “Solicitar acesso” em /login, Pedidos de acesso (aprovação), activação por e-mail e guião de validação.
 - `docs/FASE2-CORRECCOES.md` — fase 2: filtros em hora de Luanda, quotas elegíveis, reconciliação dos dashboards,
   assinatura gráfica em recibos e circulares, lembretes reais, emissão automática das quotas e notificações.

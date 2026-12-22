@@ -19,12 +19,21 @@ import { Modal } from "@/components/ui/modal";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { IconBtn } from "@/components/ui/icon-button";
 import type { PartyRow } from "./holder-modal";
+import { useSession } from "@/hooks/use-session";
+import { can } from "@/config/permissions";
 
 /** Proprietários ou inquilinos (registos de pessoas/entidades, com ou sem conta no portal). */
 export function PartiesPage({ mode }: { mode: "proprietarios" | "inquilinos" }) {
   const { data, reload } = useApi<{ parties: PartyRow[]; possibleDuplicates: { a: string; b: string; aName: string; bName: string }[] }>("/api/parties");
   const residents = useDemoStore((s) => s.residents);
   const apartments = useDemoStore((s) => s.apartments);
+  const session = useSession();
+  // a ficha da fracção (com situação financeira) é dos perfis com finanças; o cadastro abre a lista de fracções
+  const fichaHref = (aptId: string) => {
+    if (can(session?.role, "finance.view")) return `/painel/fraccoes?id=${aptId}`;
+    const a = apartments.find((x) => x.id === aptId);
+    return `/painel/apartamentos?q=${encodeURIComponent(a ? `${a.block}-${a.number}` : aptId)}`;
+  };
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState<PartyRow | null>(null);
   const [merge, setMerge] = useState<{ keep: string; drop: string; keepName: string; dropName: string } | null>(null);
@@ -97,7 +106,7 @@ export function PartiesPage({ mode }: { mode: "proprietarios" | "inquilinos" }) 
               cell: (p) => (
                 <span className="flex flex-wrap gap-1">
                   {(mode === "proprietarios" ? p.owns : p.rents).map((o) => (
-                    <Link key={o.holderId} href={`/painel/fraccoes?id=${o.apartmentId}`} className="rounded-md bg-navy-50 px-1.5 py-0.5 text-xs text-navy-800 hover:bg-navy-100">
+                    <Link key={o.holderId} href={fichaHref(o.apartmentId)} className="rounded-md bg-navy-50 px-1.5 py-0.5 text-xs text-navy-800 hover:bg-navy-100">
                       {o.label}
                     </Link>
                   ))}
@@ -121,14 +130,14 @@ export function PartiesPage({ mode }: { mode: "proprietarios" | "inquilinos" }) 
       </Card>
       {mode === "inquilinos" && (
         <Card className="mt-6">
-          <CardHeader title="Moradores / ocupantes registados" description="Registo de residência (pode ter ou não conta no portal)" action={<Link href="/painel/moradores" className="text-xs font-medium text-navy-700">Cadastro de moradores</Link>} />
+          <CardHeader title="Moradores / ocupantes registados" description="Registo de residência (pode ter ou não conta no portal)" action={can(session?.role, "residents.view") || can(session?.role, "residents.cadastre") ? <Link href="/painel/moradores" className="text-xs font-medium text-navy-700">Cadastro de moradores</Link> : undefined} />
           <DataTable
             rows={occupants}
             rowKey={(r) => r.id}
             pageSize={15}
             columns={[
               { key: "n", header: "Nome", primary: true, cell: (r) => <span className="font-medium text-navy-900">{r.name}</span> },
-              { key: "f", header: "Fracção", cell: (r) => <Link href={`/painel/fraccoes?id=${r.apartmentId}`} className="text-navy-700 underline">{label(r.apartmentId)}</Link> },
+              { key: "f", header: "Fracção", cell: (r) => <Link href={fichaHref(r.apartmentId ?? "")} className="text-navy-700 underline">{label(r.apartmentId)}</Link> },
               { key: "t", header: "Tipo", cell: (r) => (r.type === "inquilino" ? "Inquilino" : "Proprietário") },
               { key: "c", header: "Contactos", hideOnMobile: true, cell: (r) => [r.phone, r.email].filter(Boolean).join(" · ") || <span className="text-graphite-400">—</span> },
             ]}

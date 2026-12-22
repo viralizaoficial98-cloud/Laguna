@@ -10,6 +10,7 @@
  * relógio são injectados por `runWithContext`.
  */
 import type {
+  Block,
   Session,
   AccessLog,
   Apartment,
@@ -45,7 +46,10 @@ import type {
   VisitCheck,
 } from "@/types";
 import {
+  BLOCKS,
   DEFAULT_SETTINGS,
+  aptId,
+  blockId,
   createManagementSeed,
   quotaDescription,
   quotaDueDate,
@@ -69,6 +73,7 @@ import { COMPETENCE_RE } from "@/domain/expense-maps";
 
 export interface DemoData {
   settings: CondoSettings;
+  blocks: Block[];
   apartments: Apartment[];
   residents: Resident[];
   quotas: Quota[];
@@ -99,6 +104,10 @@ export const RESERVATION_CONFLICT_MSG = "Este salão já se encontra reservado p
 export const BLOCKING_RESERVATION: ReservationStatus[] = ["pendente_pagamento", "em_validacao", "confirmada"];
 
 export interface DemoActions {
+  /** Cadastro de blocos: cria/edita/activa/desactiva (código único, sem alterar o código de um bloco com fracções). */
+  saveBlock: (b: Block) => void;
+  /** Elimina um bloco sem fracções associadas (os restantes só podem ser desactivados). */
+  deleteBlock: (id: string) => void;
   saveApartment: (apt: Apartment) => void;
   deleteApartment: (id: string) => void;
   saveResident: (res: Resident) => void;
@@ -194,6 +203,7 @@ export function initialData(): DemoData {
   return {
     settings: DEFAULT_SETTINGS,
     ...createManagementSeed(DEFAULT_SETTINGS),
+    blocks: BLOCKS.map((code) => ({ id: blockId(code), code, name: `Bloco ${code}`, active: true })),
     circulars: seedCirculars,
     notices: seedNotices,
     visits: seedVisits,
@@ -220,6 +230,7 @@ export function initialData(): DemoData {
 export function emptyData(): DemoData {
   return {
     settings: DEFAULT_SETTINGS,
+    blocks: [],
     apartments: [],
     residents: [],
     quotas: [],
@@ -248,6 +259,7 @@ export function emptyData(): DemoData {
 
 /** Colecções do estado de negócio (todas as chaves de DemoData excepto `settings`). */
 export const COLLECTIONS = [
+  "blocks",
   "apartments",
   "residents",
   "quotas",
@@ -369,18 +381,78 @@ export type DomainGet = () => DemoData;
 export function createActions(set: DomainSet, get: DomainGet): DemoActions {
   const self: DemoActions = {
 
-      saveApartment: (apt) => {
-        assertCan("apartments.manage");
+      saveBlock: (input) => {
+        assertCan("blocks.manage");
+        const code = (input.code ?? "").trim().toUpperCase();
+        if (!BLOCK_CODE_RE.test(code)) throw new Error("Código do bloco inválido: use 1 a 4 letras ou algarismos (ex.: 01, 11, A).");
         set((s) => {
+          const cur = s.blocks.find((b) => b.id === input.id);
+          const clash = s.blocks.find((b) => b.code.toUpperCase() === code && b.id !== input.id);
+          if (clash) throw new Error(`Já existe um bloco com o código ${clash.code}.`);
+          if (cur && cur.code !== code && s.apartments.some((a) => a.block === cur.code)) throw new Error(`O código do bloco ${cur.code} não pode ser alterado: tem fracções associadas.`);
+          const block: Block = {
+            id: cur?.id ?? blockId(code),
+            code,
+            name: input.name?.trim().slice(0, 120) || undefined,
+            description: input.description?.trim().slice(0, 2000) || undefined,
+            active: input.active !== false,
+          };
+          const what = !cur ? "Bloco registado" : cur.active && !block.active ? "Bloco desactivado" : !cur.active && block.active ? "Bloco reactivado" : "Bloco editado";
+          return { blocks: upsert(s.blocks, block), audit: [audit(what, "block", block.id, `Bloco ${code}${block.name ? ` · ${block.name}` : ""}`), ...s.audit] };
+        });
+      },
+      deleteBlock: (id) => {
+        assertCan("blocks.manage");
+        set((s) => {
+          const b = s.blocks.find((x) => x.id === id);
+          if (!b) throw new Error("Bloco inexistente.");
+          const n = s.apartments.filter((a) => a.block === b.code).length;
+          if (n) throw new Error(`O bloco ${b.code} tem ${n} fracção(ões) associada(s): só pode ser desactivado (o histórico é preservado).`);
+          return { blocks: s.blocks.filter((x) => x.id !== id), audit: [audit("Bloco eliminado", "block", id, `Bloco ${b.code}`), ...s.audit] };
+        });
+      },
+
+      saveApartment: (input) => {
+        assertCan("apartments.manage");
+        const role = session()?.role;
+        set((s) => {
+          const block = (input.block ?? "").trim().toUpperCase();
+          const number = (input.number ?? "").trim().toUpperCase();
+          if (!number || !/^[0-9A-Z-]{1,8}$/.test(number)) throw new Error("Número da fracção inválido (1 a 8 letras ou algarismos).");
+          const cur = s.apartments.find((a) => a.id === input.id);
+          const blk = s.blocks.find((b) => b.code === block);
+          if (!blk) throw new Error(`O bloco ${block || "indicado"} não está registado. Registe-o primeiro em Blocos.`);
+          if ((!cur || cur.block !== block) && !blk.active) throw new Error(`O bloco ${block} está desactivado: não aceita novas fracções.`);
+          const clash = s.apartments.find((a) => a.block === block && a.number === number && a.id !== input.id);
+          if (clash) throw new Error(`Já existe a fracção Bloco ${block} · N.º ${number}.`);
+          if (cur && (cur.block !== block || cur.number !== number)) {
+            const links = apartmentLinks(s, cur.id);
+            if (links.total) throw new Error(`A fracção ${cur.block}-${cur.number} tem histórico associado (${linksSummary(links)}): o bloco e o número não podem ser alterados. Desactive-a e registe uma nova fracção.`);
+          }
+          // o vínculo morador ↔ fracção dá acesso aos dados da fracção: só os perfis operacionais o alteram
+          if (!can(role, "residents.manage") && (input.residentId || undefined) !== (cur?.residentId || undefined)) {
+            throw new Error("A associação de moradores à fracção é feita em Pedidos de acesso ou em Moradores, pelos perfis autorizados.");
+          }
+          if (cur?.active && input.active === false && cur.residentId) {
+            const r = s.residents.find((x) => x.id === cur.residentId);
+            if (r && r.status === "activo") throw new Error(`A fracção tem um morador activo (${r.name}). Encerre primeiro a ocupação antes de a desactivar.`);
+          }
+          const apt: Apartment = { ...input, id: cur?.id ?? aptId(block, number), block, number };
           // mantém a relação morador ↔ apartamento coerente
           const residents = s.residents.map((r) =>
             r.id === apt.residentId ? { ...r, apartmentId: apt.id } : r.apartmentId === apt.id && r.id !== apt.residentId ? { ...r, apartmentId: undefined } : r,
           );
-          return { apartments: upsert(s.apartments, apt), residents };
+          const what = !cur ? "Fracção registada" : cur.active && !apt.active ? "Fracção desactivada" : !cur.active && apt.active ? "Fracção reactivada" : "Fracção editada";
+          return { apartments: upsert(s.apartments, apt), residents, audit: [audit(what, "apartment", apt.id, `Bloco ${apt.block} · ${apt.number}`), ...s.audit] };
         });
       },
       deleteApartment: (id) => {
         assertCan("apartments.manage");
+        const st = get();
+        const a = st.apartments.find((x) => x.id === id);
+        if (!a) throw new Error("Fracção inexistente.");
+        const links = apartmentLinks(st, id);
+        if (links.total) throw new Error(`A fracção ${a.block}-${a.number} tem registos associados (${linksSummary(links)}): só pode ser desactivada, para preservar o histórico.`);
         set((s) => ({
           apartments: s.apartments.filter((a) => a.id !== id),
           residents: s.residents.map((r) => (r.apartmentId === id ? { ...r, apartmentId: undefined } : r)),
@@ -390,7 +462,24 @@ export function createActions(set: DomainSet, get: DomainGet): DemoActions {
       saveResident: (res) => {
         // o morador pode actualizar os seus próprios dados de contacto
         const sess = session();
-        if (!(sess?.role === "morador" && sess.residentId === res.id)) assertCan("residents.manage");
+        const own = sess?.role === "morador" && sess.residentId === res.id;
+        if (own) {
+          // o próprio morador só actualiza contactos: nunca o vínculo à fracção nem o estado
+          const cur = get().residents.find((r) => r.id === res.id);
+          if (!cur || (cur.apartmentId || undefined) !== (res.apartmentId || undefined) || cur.status !== res.status || cur.type !== res.type) {
+            throw new Error("Operação não autorizada: a fracção e o estado do morador são geridos pela Administração.");
+          }
+        } else if (!can(sess?.role, "residents.manage")) {
+          // correcção cadastral (Administrador de Configuração): nunca muda o vínculo de um morador existente
+          assertCan("residents.cadastre");
+          const cur = get().residents.find((r) => r.id === res.id);
+          if (cur && (cur.apartmentId || undefined) !== (res.apartmentId || undefined)) {
+            throw new Error("A fracção de um morador já registado só pode ser alterada pelos perfis autorizados (Moradores / Pedidos de acesso).");
+          }
+          if (!cur && res.apartmentId && get().apartments.find((a) => a.id === res.apartmentId)?.residentId) {
+            throw new Error("A fracção já tem um morador associado.");
+          }
+        }
         set((s) => {
           const apartments = s.apartments.map((a) => {
             if (a.id === res.apartmentId) return { ...a, residentId: res.id, status: "ocupado" as const };
@@ -1287,6 +1376,54 @@ export function formatApt(a: Pick<Apartment, "block" | "number">) {
 }
 
 /** Lookup rápido de apartamento → etiqueta legível. */
+/** Código de bloco: 1 a 4 letras ou algarismos (conserva zeros à esquerda, ex.: "01"). */
+export const BLOCK_CODE_RE = /^[0-9A-Z]{1,4}$/;
+
+export interface ApartmentLinks {
+  residents: number;
+  occupancies: number;
+  quotas: number;
+  payments: number;
+  receipts: number;
+  charges: number;
+  reservations: number;
+  moveOuts: number;
+  visits: number;
+  total: number;
+}
+
+/** Registos que dependem de uma fracção (impedem a eliminação e a alteração de bloco/número). */
+export function apartmentLinks(s: Pick<DemoData, "residents" | "occupancies" | "quotas" | "payments" | "charges" | "reservations" | "moveOuts" | "visits">, id: string): ApartmentLinks {
+  const l = {
+    residents: s.residents.filter((r) => r.apartmentId === id).length,
+    occupancies: s.occupancies.filter((o) => o.apartmentId === id).length,
+    quotas: s.quotas.filter((q) => q.apartmentId === id).length,
+    payments: s.payments.filter((p) => p.apartmentId === id).length,
+    receipts: s.payments.filter((p) => p.apartmentId === id && p.receiptNumber).length,
+    charges: s.charges.filter((c) => c.apartmentId === id).length,
+    reservations: s.reservations.filter((r) => r.apartmentId === id).length,
+    moveOuts: s.moveOuts.filter((m) => m.apartmentId === id).length,
+    visits: s.visits.filter((v) => v.apartmentId === id).length,
+  };
+  return { ...l, total: l.residents + l.occupancies + l.quotas + l.payments + l.charges + l.reservations + l.moveOuts + l.visits };
+}
+
+const LINK_LABELS: [keyof Omit<ApartmentLinks, "total">, string][] = [
+  ["residents", "morador(es)"],
+  ["occupancies", "ocupação(ões)"],
+  ["quotas", "quota(s)"],
+  ["payments", "pagamento(s)"],
+  ["receipts", "recibo(s)"],
+  ["charges", "encargo(s)"],
+  ["reservations", "reserva(s)"],
+  ["moveOuts", "desocupação(ões)"],
+  ["visits", "visita(s)"],
+];
+
+export function linksSummary(l: Partial<Omit<ApartmentLinks, "total">>) {
+  return LINK_LABELS.filter(([k]) => (l[k] ?? 0) > 0).map(([k, label]) => `${l[k]} ${label}`).join(", ");
+}
+
 export function aptLabel(apartments: Apartment[], id?: string) {
   if (!id) return "—";
   const a = apartments.find((x) => x.id === id);
