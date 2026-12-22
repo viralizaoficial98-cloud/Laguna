@@ -27,6 +27,8 @@ enum Role {
   porteiro
   /// colaboradora administrativa: lança despesas e trabalha em Gestão de Pessoal
   assistente
+  /// Administrador de Configuração: cadastros do condomínio e conteúdo do site público (sem finanças nem contas)
+  configurador
 }
 
 enum Typology {
@@ -224,6 +226,20 @@ model StoredFile {
 }
 
 // ————————————————————————— Cadastro —————————————————————————
+
+/// Cadastro persistente de blocos (substitui a lista fixa 01–10). O código conserva zeros à esquerda.
+model Block {
+  id          String   @id @db.VarChar(64)
+  code        String   @unique @db.VarChar(4)
+  name        String?  @db.VarChar(120)
+  description String?  @db.Text
+  active      Boolean  @default(true)
+  createdBy   String?  @db.VarChar(160)
+  createdAt   DateTime @default(now()) @db.DateTime(3)
+  updatedAt   DateTime @default(now()) @updatedAt @db.DateTime(3)
+
+  @@map("blocks")
+}
 
 model Apartment {
   id          String   @id @db.VarChar(64)
@@ -1209,4 +1225,40 @@ model AccessRequest {
   @@index([email])
   @@index([ip, createdAt])
   @@map("access_requests")
+}
+
+// ————————————————————————— Conteúdo do site público —————————————————————————
+
+/// Uma linha por página pública: rascunho e versão publicada (JSON validado no servidor; só texto e ligações, nunca código).
+model SitePage {
+  key           String    @id @db.VarChar(40)
+  draft         String?   @db.LongText
+  published     String?   @db.LongText
+  draftVersion  Int       @default(0)
+  publishedVersion Int    @default(0)
+  draftBy       String?   @db.VarChar(160)
+  draftAt       DateTime? @db.DateTime(3)
+  publishedBy   String?   @db.VarChar(160)
+  publishedAt   DateTime? @db.DateTime(3)
+
+  history SitePageRevision[]
+
+  @@map("site_pages")
+}
+
+/// Histórico de gravações e publicações (quem, quando e o conteúdo dessa versão).
+model SitePageRevision {
+  id        String   @id @db.VarChar(64)
+  pageKey   String   @db.VarChar(40)
+  action    String   @db.VarChar(20)
+  version   Int
+  content   String   @db.LongText
+  by        String   @db.VarChar(160)
+  byUserId  String?  @db.VarChar(64)
+  at        DateTime @default(now()) @db.DateTime(3)
+
+  page SitePage @relation(fields: [pageKey], references: [key])
+
+  @@index([pageKey, at])
+  @@map("site_page_revisions")
 }

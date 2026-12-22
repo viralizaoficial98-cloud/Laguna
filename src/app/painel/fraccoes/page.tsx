@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import type { Apartment, Payment, Quota, Resident } from "@/types";
 import { useApi } from "@/hooks/use-api";
 import { apiJson, fileSrc } from "@/lib/api-client";
-import { BLOCKS } from "@/data/management";
+import { useBlockCodes } from "@/hooks/use-blocks";
 import { cn, downloadCsv, formatDate, formatDateTime, formatKz, formatQuarter, includesText } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -55,6 +55,7 @@ function Fraccoes() {
 }
 
 function Lista() {
+  const blockCodes = useBlockCodes();
   const router = useRouter();
   const { data, error } = useApi<{ fractions: FractionRow[] }>("/api/fractions");
   const [q, setQ] = useState("");
@@ -99,7 +100,7 @@ function Lista() {
           <div className="grid grid-cols-2 gap-2 sm:flex">
             <Select value={block} onChange={(e) => setBlock(e.target.value)} aria-label="Bloco" className="sm:w-36">
               <option value="">Todos os blocos</option>
-              {BLOCKS.map((b) => (
+              {blockCodes.map((b) => (
                 <option key={b} value={b}>
                   Bloco {b}
                 </option>

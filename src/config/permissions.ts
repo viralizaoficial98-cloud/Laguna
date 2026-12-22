@@ -14,6 +14,10 @@ import type { Role } from "@/types";
  *  - porteiro      → controlo de entradas e saídas de visitantes
  *  - assistente    → colaboradora administrativa: lança despesas e trabalha em Gestão de Pessoal
  *                    (sem aprovar/pagar/anular despesas e sem acesso a quotas, moradores ou auditoria)
+ *  - configurador  → Administrador de Configuração: configuração inicial e manutenção dos cadastros do condomínio
+ *                    (blocos, fracções, proprietários, inquilinos, moradores) e conteúdo do site público.
+ *                    SEM cobranças, pagamentos, quotas, recibos, despesas, folhas salariais, assinaturas,
+ *                    decisões sobre pedidos de acesso, nem gestão de utilizadores/permissões.
  */
 export type Permission =
   | "executive.view"
@@ -23,6 +27,11 @@ export type Permission =
   | "reports.financial"
   | "reports.financial_limited"
   | "reports.operational"
+  | "blocks.manage"
+  | "cadastre.view"
+  | "residents.cadastre"
+  | "site.content.edit"
+  | "site.content.publish"
   | "apartments.manage"
   | "residents.manage"
   | "residents.view"
@@ -99,7 +108,16 @@ const MATRIX: Record<Permission, Role[]> = {
   "reports.financial": ["administrador", "financeiro", "gestor"],
   "reports.financial_limited": ["administrador", "financeiro", "gestor"],
   "reports.operational": ["administrador", "gestor"],
-  "apartments.manage": ["administrador", "gestor"],
+  // cadastro de blocos e de fracções (configuração inicial do condomínio)
+  "blocks.manage": ["administrador", "gestor", "configurador"],
+  "apartments.manage": ["administrador", "gestor", "configurador"],
+  // consulta do cadastro (fracções, titulares, ocupantes) SEM valores financeiros
+  "cadastre.view": ["administrador", "gestor", "financeiro", "configurador"],
+  // correcção dos dados cadastrais dos moradores (sem mudar o vínculo de um morador existente a outra fracção)
+  "residents.cadastre": ["administrador", "gestor", "configurador"],
+  // conteúdo do site público: editar rascunhos e publicar
+  "site.content.edit": ["administrador", "gestor", "configurador"],
+  "site.content.publish": ["administrador", "gestor", "configurador"],
   "residents.manage": ["administrador", "gestor"],
   "residents.view": ["administrador", "gestor", "financeiro"],
   // pedidos de acesso (auto-cadastro): os mesmos perfis que gerem moradores
@@ -160,7 +178,7 @@ const MATRIX: Record<Permission, Role[]> = {
   "users.manage_privileged": ["administrador"],
   "data.import": ["administrador", "gestor"],
   // proprietários e inquilinos (titularidade separada da residência)
-  "holders.manage": ["administrador", "gestor"],
+  "holders.manage": ["administrador", "gestor", "configurador"],
   "suppliers.manage": ["administrador", "gestor", "financeiro", "assistente"],
   "budget.view": ["administrador", "gestor", "financeiro"],
   "budget.manage": ["administrador", "gestor", "financeiro"],

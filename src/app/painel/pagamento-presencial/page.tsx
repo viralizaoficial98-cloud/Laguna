@@ -9,7 +9,7 @@ import type { Payment, PaymentMethod, PaymentProof } from "@/types";
 import { useDemoStore } from "@/store/demo-store";
 import { useSession } from "@/hooks/use-session";
 import { can } from "@/config/permissions";
-import { BLOCKS } from "@/data/management";
+import { useBlockCodes } from "@/hooks/use-blocks";
 import { roleLabels } from "@/data/users";
 import { formKey } from "@/lib/api-client";
 import { currentQuarter, formatKz, formatQuarter, todayISO } from "@/lib/utils";
@@ -31,6 +31,7 @@ export default function PagamentoPresencialPage() {
 }
 
 function Form() {
+  const blockCodes = useBlockCodes();
   const params = useSearchParams();
   const session = useSession();
   const apartments = useDemoStore((s) => s.apartments);
@@ -183,7 +184,7 @@ function Form() {
           <CardBody className="grid gap-4 sm:grid-cols-2" data-testid="presencial-form">
             <Field label="Bloco">
               <Select value={block} onChange={(e) => (setBlock(e.target.value), setAptId(""), setQuotaId(""))} aria-label="Bloco">
-                {BLOCKS.map((b) => (
+                {blockCodes.map((b) => (
                   <option key={b} value={b}>
                     Bloco {b}
                   </option>

@@ -9,7 +9,7 @@ import { useApi } from "@/hooks/use-api";
 import { useSession } from "@/hooks/use-session";
 import { useDemoStore } from "@/store/demo-store";
 import { apiJson } from "@/lib/api-client";
-import { BLOCKS } from "@/data/management";
+import { useBlockCodes } from "@/hooks/use-blocks";
 import { formatDateTime, includesText } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -231,6 +231,7 @@ function StaffDeclarations({ mode }: { mode: DeclMode }) {
 }
 
 function IssueForm({ types, onCreated }: { types: DType[]; onCreated: (id: string) => void }) {
+  const blockCodes = useBlockCodes();
   const params = useSearchParams();
   const router = useRouter();
   const apartments = useDemoStore((s) => s.apartments);
@@ -276,7 +277,7 @@ function IssueForm({ types, onCreated }: { types: DType[]; onCreated: (id: strin
         </Field>
         <Field label="Bloco">
           <Select value={block} onChange={(e) => (setBlock(e.target.value), setAptId(""))} aria-label="Bloco">
-            {BLOCKS.map((b) => (
+            {blockCodes.map((b) => (
               <option key={b} value={b}>
                 Bloco {b}
               </option>

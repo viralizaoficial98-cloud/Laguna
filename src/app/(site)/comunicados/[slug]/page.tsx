@@ -1,15 +1,23 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import Image from "next/image";
+import { SiteImage as Image } from "@/components/site/site-image";
 import { ArrowLeft, CalendarDays, FlaskConical } from "lucide-react";
 import { PageHero } from "@/components/site/page-hero";
 import { NoticeCard } from "@/components/site/notice-card";
 import { getPublicNotice, getPublicNotices } from "@/services/public.service";
 import { formatDate } from "@/lib/utils";
+import { getPublishedContent } from "@/server/mgmt/site-content";
+import { items } from "@/server/site-data";
 
+export const revalidate = 3600;
+
+/** Comunicados publicados no momento da compilação; os novos são gerados no primeiro acesso. */
 export async function generateStaticParams() {
-  return (await getPublicNotices()).map((n) => ({ slug: n.slug }));
+  const c = await getPublishedContent("comunicados");
+  return items(c.lista)
+    .filter((n) => n.visible !== false && typeof n.slug === "string")
+    .map((n) => ({ slug: String(n.slug) }));
 }
 
 export async function generateMetadata({ params }: PageProps<"/comunicados/[slug]">): Promise<Metadata> {

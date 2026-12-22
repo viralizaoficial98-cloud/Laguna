@@ -2,7 +2,7 @@
 
 import { Eye, PartyPopper, ShieldCheck, User } from "lucide-react";
 import { useMemo, useState } from "react";
-import { BLOCKS } from "@/data/management";
+import { useBlockCodes } from "@/hooks/use-blocks";
 import { useSession } from "@/hooks/use-session";
 import { useVisitRows, type VisitRow } from "@/hooks/use-visits";
 import { can } from "@/config/permissions";
@@ -24,6 +24,7 @@ import { PortariaEvents } from "@/components/app/widgets/portaria-events";
 type Tab = "hoje" | "proximas" | "todas";
 
 export default function PortariaPage() {
+  const blockCodes = useBlockCodes();
   const session = useSession();
   const rows = useVisitRows();
   const canCheck = can(session?.role, "visits.check");
@@ -90,7 +91,7 @@ export default function PortariaPage() {
           <div className="grid grid-cols-3 gap-2 sm:flex">
             <Select value={block} onChange={(e) => setBlock(e.target.value)} className="sm:w-36" aria-label="Bloco">
               <option value="">Todos os blocos</option>
-              {BLOCKS.map((b) => (
+              {blockCodes.map((b) => (
                 <option key={b} value={b}>
                   Bloco {b}
                 </option>

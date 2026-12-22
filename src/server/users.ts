@@ -14,8 +14,9 @@ import { issueToken, newId } from "./auth";
 import type { Session } from "@/types";
 import { acquireWriteLock, bumpVersion } from "./state";
 
-const GESTOR_MANAGEABLE: Role[] = ["gestor", "morador", "porteiro", "assistente"];
-const ROLE_VALUES: Role[] = ["administrador", "gestor", "financeiro", "morador", "porteiro", "assistente"];
+// o Gestor Operacional já tem todas as permissões do Administrador de Configuração: pode criá-lo sem elevar privilégios
+const GESTOR_MANAGEABLE: Role[] = ["gestor", "morador", "porteiro", "assistente", "configurador"];
+const ROLE_VALUES: Role[] = ["administrador", "gestor", "financeiro", "morador", "porteiro", "assistente", "configurador"];
 
 export function canManageUsers(actor: Session) {
   return can(actor.role, "users.manage");
@@ -118,6 +119,7 @@ const DEFAULT_TITLE: Record<Role, string> = {
   morador: "Morador",
   porteiro: "Portaria",
   assistente: "Assistente Administrativa",
+  configurador: "Administrador de Configuração",
 };
 
 /**

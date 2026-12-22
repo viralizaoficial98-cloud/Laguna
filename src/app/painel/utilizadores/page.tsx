@@ -8,7 +8,7 @@ import { useSession } from "@/hooks/use-session";
 import { useDemoStore } from "@/store/demo-store";
 import { can } from "@/config/permissions";
 import { ROLES, roleLabels } from "@/data/users";
-import { BLOCKS } from "@/data/management";
+import { useBlockCodes } from "@/hooks/use-blocks";
 import { formatDateTime, includesText } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -55,7 +55,7 @@ const STATUS: Record<UserStatus, { label: string; tone: BadgeTone }> = {
   inactivo: { label: "Inactivo", tone: "neutral" },
   bloqueado: { label: "Bloqueado", tone: "danger" },
 };
-const GESTOR_ROLES: Role[] = ["gestor", "morador", "porteiro", "assistente"];
+const GESTOR_ROLES: Role[] = ["gestor", "morador", "porteiro", "assistente", "configurador"];
 const OP_TEXT: Record<Op, { title: string; description: string; confirm: string; ok: string }> = {
   activate: { title: "Activar conta?", description: "O utilizador volta a poder iniciar sessão.", confirm: "Activar", ok: "Conta activada" },
   deactivate: { title: "Desactivar conta?", description: "As sessões abertas são terminadas e o acesso deixa de ser possível. O histórico é preservado.", confirm: "Desactivar", ok: "Conta desactivada" },
@@ -339,6 +339,7 @@ export default function UtilizadoresPage() {
 }
 
 function UserForm({ user, privileged, selfId, onClose, onSaved }: { user: AppUser | null; privileged: boolean; selfId?: string; onClose: () => void; onSaved: () => Promise<void> }) {
+  const blockCodes = useBlockCodes();
   const apartments = useDemoStore((s) => s.apartments);
   const [form, setForm] = useState({
     name: user?.name ?? "",
@@ -413,7 +414,7 @@ function UserForm({ user, privileged, selfId, onClose, onSaved }: { user: AppUse
         </Field>
         <Field label="Bloco">
           <Select value={form.block} onChange={(e) => setForm({ ...form, block: e.target.value, apartmentId: "" })} aria-label="Bloco">
-            {BLOCKS.map((b) => (
+            {blockCodes.map((b) => (
               <option key={b} value={b}>
                 Bloco {b}
               </option>

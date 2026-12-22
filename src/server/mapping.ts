@@ -14,6 +14,7 @@ type Spec = { delegate: string; fields: Record<string, Kind> };
 const s = (names: string) => Object.fromEntries(names.split(/\s+/).filter(Boolean).map((n) => [n, "str" as Kind]));
 
 export const SPECS: Record<CollectionName, Spec> = {
+  blocks: { delegate: "block", fields: { ...s("id code name description"), active: "bool" } },
   apartments: { delegate: "apartment", fields: { ...s("id block number status ownerName residentId notes typology"), floor: "int", active: "bool", provisional: "bool" } },
   residents: { delegate: "resident", fields: { ...s("id name email phone documentId apartmentId type status notes"), since: "date", dependents: "json" } },
   occupancies: { delegate: "occupancy", fields: { ...s("id apartmentId residentId residentName"), from: "date", to: "date" } },
@@ -125,6 +126,7 @@ export const SPECS: Record<CollectionName, Spec> = {
 /** Ordem de escrita respeitando as chaves estrangeiras (as eliminações seguem a ordem inversa). */
 export const WRITE_ORDER: CollectionName[] = [
   "halls",
+  "blocks",
   "apartments",
   "residents",
   "occupancies",

@@ -90,9 +90,11 @@ export async function previewSignatureImage(sess: Session, signatureId: string, 
 // ————————————————————————— Recibos —————————————————————————
 
 async function receiptPayment(sess: Session, paymentId: string) {
+  const staff = can(sess.role, "receipts.issue");
+  // perfis sem acesso a recibos são recusados antes de consultar o pagamento (não revela se existe)
+  if (!staff && sess.role !== "morador") throw new ActionError("Operação não autorizada para o seu perfil.", 403);
   const p = await prisma.payment.findUnique({ where: { id: paymentId } });
   if (!p) throw new ActionError("Pagamento inexistente.", 404);
-  const staff = can(sess.role, "receipts.issue");
   const owner = sess.role === "morador" && !!sess.residentId && (p.residentId === sess.residentId || (await prisma.resident.findUnique({ where: { id: sess.residentId } }))?.apartmentId === p.apartmentId);
   if (!staff && !owner) throw new ActionError("Operação não autorizada para o seu perfil.", 403);
   if (p.status !== "aprovado" || !p.receiptNumber) throw new ActionError("O recibo só existe para pagamentos validados.", 409);

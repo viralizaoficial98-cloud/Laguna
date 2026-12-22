@@ -17,6 +17,8 @@ import { ActionError } from "./errors";
 
 /** Acções que o cliente pode invocar (resetDemo nunca é exposta). */
 export const ALLOWED_ACTIONS = new Set<keyof DemoActions>([
+  "saveBlock",
+  "deleteBlock",
   "saveApartment",
   "deleteApartment",
   "saveResident",

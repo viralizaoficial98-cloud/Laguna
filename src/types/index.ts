@@ -5,7 +5,7 @@
  */
 
 /** Perfis de acesso: Administrador do Condomínio, Gestor Operacional, Gestor Financeiro, Morador e Portaria. */
-export type Role = "administrador" | "gestor" | "financeiro" | "morador" | "porteiro" | "assistente";
+export type Role = "administrador" | "gestor" | "financeiro" | "morador" | "porteiro" | "assistente" | "configurador";
 
 
 export interface Session {
@@ -33,6 +33,8 @@ export interface GalleryImage {
   /** Indica se é um recorte (detalhe) de outra fotografia original. */
   detailOf?: string;
   credit?: string;
+  /** destaque na página inicial */
+  featured?: boolean;
 }
 
 export interface Infrastructure {
@@ -41,6 +43,7 @@ export interface Infrastructure {
   summary: string;
   description: string;
   image: string;
+  imageAlt?: string;
   icon: string;
   confirmed: boolean;
 }
@@ -76,9 +79,19 @@ export type ApartmentStatus = "ocupado" | "disponivel" | "manutencao";
 /** Tipologias oficiais do Residencial Laguna: exclusivamente T2 e Duplex (3 quartos, sala, varanda). */
 export type TypologyCode = "T2" | "Duplex";
 
+/** Bloco do condomínio (cadastro persistente; o código conserva zeros à esquerda, ex.: "01"). */
+export interface Block {
+  id: string;
+  code: string;
+  name?: string;
+  description?: string;
+  /** false = bloco desactivado: não aceita novas fracções, mas as existentes e o histórico mantêm-se. */
+  active: boolean;
+}
+
 export interface Apartment {
   id: string;
-  /** Bloco "01" a "10". */
+  /** Código do bloco (cadastro de blocos). */
   block: string;
   number: string;
   floor: number;

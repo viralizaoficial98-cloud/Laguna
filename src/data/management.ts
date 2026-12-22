@@ -29,6 +29,7 @@ export const ADMIN_NAME = "José Leiria";
 export const ADMIN_TITLE = "Administrador do Condomínio";
 
 /** Blocos identificados na documentação da Administração. */
+/** Blocos do cadastro inicial (dados de demonstração e migração). Os blocos reais vêm do cadastro de blocos. */
 export const BLOCKS = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"];
 
 /** Proposta inicial de fracções por piso (provisória). */
@@ -63,6 +64,11 @@ export const FINANCE_NAME = "Saraiva";
 export const GESTOR_OP_NAME = "Nelson Rodrigues";
 
 export const QUOTA_PERIODS = ["2025-T4", "2026-T1", "2026-T2", "2026-T3", "2026-T4"];
+
+/** Identificador do bloco no cadastro (igual ao criado pela migração para os blocos existentes). */
+export function blockId(code: string) {
+  return `blk_${code}`;
+}
 
 export function aptId(block: string, number: string) {
   return `apt_${block}_${number}`;

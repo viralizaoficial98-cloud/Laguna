@@ -9,6 +9,8 @@ import { prisma } from "../db";
 import { ActionError } from "../errors";
 import { loadState } from "../state";
 import { computeAccount } from "@/lib/account";
+import { can } from "@/config/permissions";
+import { apartmentLinks, linksSummary } from "@/domain/engine";
 import { auditLog, cleanText, isoDate, mid, normalizeName, requirePerm, similarNames, toDateOnly, withWrite } from "./common";
 
 export type HolderRole = "proprietario" | "inquilino";
@@ -157,8 +159,13 @@ export async function mergeParties(sess: Session, keepId: string, mergeId: strin
   });
 }
 
+/** Consulta do cadastro: perfis com acesso a moradores ou ao cadastro (sem valores financeiros). */
+function requireCadastre(sess: Session) {
+  if (!can(sess.role, "residents.view")) requirePerm(sess, "cadastre.view");
+}
+
 export async function listParties(sess: Session) {
-  requirePerm(sess, "residents.view");
+  requireCadastre(sess);
   const [parties, holders, apts] = await Promise.all([prisma.party.findMany({ orderBy: { name: "asc" } }), prisma.fractionHolder.findMany({ orderBy: { createdAt: "asc" } }), prisma.apartment.findMany({ select: { id: true, block: true, number: true, typology: true } })]);
   const aptOf = new Map(apts.map((a) => [a.id, a]));
   const list = parties.map((p) => {
@@ -174,7 +181,8 @@ export async function listParties(sess: Session) {
 
 /** Lista de fracções com titulares, ocupante e situação financeira (para tabelas e pesquisa). */
 export async function listFractions(sess: Session) {
-  requirePerm(sess, "residents.view");
+  requireCadastre(sess);
+  const finance = can(sess.role, "finance.view");
   const state = await prisma.$transaction((tx) => loadState(tx), { timeout: 60_000 });
   const slots = await prisma.activeHolderSlot.findMany();
   const holders = await prisma.fractionHolder.findMany({ where: { id: { in: slots.map((s) => s.holderId) } }, include: { party: true } });
@@ -200,16 +208,15 @@ export async function listFractions(sess: Session) {
         tenantName: tenant?.name ?? null,
         residentName: resident?.name ?? null,
         residentId: resident?.id ?? null,
-        debt: acc.confirmedDebt,
-        inValidation: acc.inValidation,
-        paid: acc.paidTotal,
+        ...(finance ? { debt: acc.confirmedDebt, inValidation: acc.inValidation, paid: acc.paidTotal } : {}),
       };
     });
 }
 
 /** Ficha completa de uma fracção. */
 export async function getFraction(sess: Session, apartmentId: string) {
-  requirePerm(sess, "residents.view");
+  requireCadastre(sess);
+  const finance = can(sess.role, "finance.view");
   const state = await prisma.$transaction((tx) => loadState(tx), { timeout: 60_000 });
   const apt = state.apartments.find((a) => a.id === apartmentId);
   if (!apt) throw new ActionError("Fracção inexistente.", 404);
@@ -226,7 +233,23 @@ export async function getFraction(sess: Session, apartmentId: string) {
   const account = computeAccount({ apartmentId, quotas: state.quotas, payments: state.payments, charges: state.charges, reservations: state.reservations, occupancy });
   const accountAll = computeAccount({ apartmentId, quotas: state.quotas, payments: state.payments, charges: state.charges, reservations: state.reservations });
   const payments = state.payments.filter((p) => p.apartmentId === apartmentId).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+  const links = await linkReport(apartmentId, state);
+  if (!finance) {
+    // perfil de cadastro (Administrador de Configuração): sem quotas, pagamentos, recibos ou saldos
+    return {
+      apartment: apt,
+      owner: holders.find((h) => h.role === "proprietario" && h.active) ?? null,
+      tenant: holders.find((h) => h.role === "inquilino" && h.active) ?? null,
+      holderHistory: holders.map((h) => ({ id: h.id, role: h.role, active: h.active, from: isoDate(h.from), to: isoDate(h.to), source: h.source, party: publicParty(h.party), createdBy: h.createdBy, endedBy: h.endedBy, endReason: h.endReason, createdAt: h.createdAt.toISOString() })),
+      resident,
+      formerResidents,
+      occupancies,
+      links,
+      audit: audit.map((a) => ({ at: a.at.toISOString(), by: a.by, action: a.action, details: a.details })),
+    };
+  }
   return {
+    links,
     apartment: apt,
     owner: holders.find((h) => h.role === "proprietario" && h.active) ?? null,
     tenant: holders.find((h) => h.role === "inquilino" && h.active) ?? null,
@@ -245,3 +268,31 @@ export async function getFraction(sess: Session, apartmentId: string) {
     audit: audit.map((a) => ({ at: a.at.toISOString(), by: a.by, action: a.action, details: a.details })),
   };
 }
+
+type LoadedState = Awaited<ReturnType<typeof loadState>>;
+
+/** Registos associados a uma fracção (contagens, sem valores): o que impede a eliminação e o que a desactivação preserva. */
+async function linkReport(apartmentId: string, state: LoadedState) {
+  const base = apartmentLinks(state, apartmentId);
+  const [holders, activeHolders, accessRequests, declarations, files] = await Promise.all([
+    prisma.fractionHolder.count({ where: { apartmentId } }),
+    prisma.fractionHolder.count({ where: { apartmentId, active: true } }),
+    prisma.accessRequest.count({ where: { apartmentId } }),
+    prisma.declaration.count({ where: { apartmentId } }),
+    prisma.storedFile.count({ where: { apartmentId } }),
+  ]);
+  const extra = { holders, activeHolders, accessRequests, declarations, files };
+  const total = base.total + holders + accessRequests + declarations + files;
+  const summary = [linksSummary(base), holders ? `${holders} titularidade(s)` : "", accessRequests ? `${accessRequests} pedido(s) de acesso` : "", declarations ? `${declarations} declaração(ões)` : "", files ? `${files} ficheiro(s)` : ""].filter(Boolean).join(", ");
+  return { ...base, ...extra, total, summary, deletable: total === 0 };
+}
+
+/** Relatório de vínculos de uma fracção (antes de desactivar ou eliminar). */
+export async function getApartmentLinks(sess: Session, apartmentId: string) {
+  requireCadastre(sess);
+  const state = await prisma.$transaction((tx) => loadState(tx), { timeout: 60_000 });
+  const apt = state.apartments.find((a) => a.id === apartmentId);
+  if (!apt) throw new ActionError("Fracção inexistente.", 404);
+  return { apartment: { id: apt.id, block: apt.block, number: apt.number, active: apt.active }, links: await linkReport(apartmentId, state) };
+}
+

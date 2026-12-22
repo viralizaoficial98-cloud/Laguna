@@ -1,7 +1,8 @@
 "use client";
 
 import { CalendarRange } from "lucide-react";
-import { BLOCKS, TYPOLOGIES } from "@/data/management";
+import { TYPOLOGIES } from "@/data/management";
+import { useBlockCodes } from "@/hooks/use-blocks";
 import type { TypologyCode } from "@/types";
 import { Select } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
@@ -15,6 +16,7 @@ export interface PeriodValue {
 
 /** Selector de período (ano + trimestre) e, opcionalmente, bloco. */
 export function PeriodFilter({ value, onChange, years, withBlock, withTypology, className }: { value: PeriodValue; onChange: (v: PeriodValue) => void; years: number[]; withBlock?: boolean; withTypology?: boolean; className?: string }) {
+  const blockCodes = useBlockCodes();
   return (
     <div className={cn("flex flex-wrap items-center gap-2 rounded-2xl border border-graphite-100 bg-white p-2 shadow-soft", className)}>
       <CalendarRange className="ml-2 h-4 w-4 text-gold-600" />
@@ -36,7 +38,7 @@ export function PeriodFilter({ value, onChange, years, withBlock, withTypology, 
       {withBlock && (
         <Select value={value.block ?? ""} onChange={(e) => onChange({ ...value, block: e.target.value || undefined })} className="h-9 w-36" aria-label="Bloco">
           <option value="">Todos os blocos</option>
-          {BLOCKS.map((b) => (
+          {blockCodes.map((b) => (
             <option key={b} value={b}>
               Bloco {b}
             </option>

@@ -4,7 +4,7 @@ import { CheckCircle2, Send } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
-import { BLOCKS } from "@/data/management";
+import { compareBlockCodes } from "@/lib/blocks";
 import { formKey } from "@/lib/api-client";
 
 const CONFIRMATION = "O seu pedido foi recebido. A administração irá verificar os seus dados e informar quando o acesso estiver disponível.";
@@ -23,15 +23,20 @@ export function RequestAccessForm({ onBackToLogin }: { onBackToLogin: () => void
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [key, setKey] = useState(formKey);
+  const [blockCodes, setBlockCodes] = useState<string[]>([]);
 
   useEffect(() => {
     fetch("/api/access-requests/fractions", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { fractions: [] }))
-      .then((d: { fractions: { block: string; number: string }[] }) => setFractions(d.fractions ?? []))
+      .then((d: { blocks?: string[]; fractions: { block: string; number: string }[] }) => {
+        setFractions(d.fractions ?? []);
+        setBlockCodes(d.blocks ?? []);
+      })
       .catch(() => setFractions([]));
   }, []);
 
-  const blocks = useMemo(() => Array.from(new Set([...BLOCKS, ...fractions.map((x) => x.block)])).sort(), [fractions]);
+  // blocos do cadastro (activos) + blocos das fracções activas
+  const blocks = useMemo(() => Array.from(new Set([...blockCodes, ...fractions.map((x) => x.block)])).sort(compareBlockCodes), [blockCodes, fractions]);
   const numbers = fractions.filter((x) => x.block === f.block).map((x) => x.number);
   const known = !f.number || numbers.includes(f.number.trim().toUpperCase());
   const set = (k: keyof typeof f, v: string) => {

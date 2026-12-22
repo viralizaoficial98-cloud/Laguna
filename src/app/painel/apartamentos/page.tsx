@@ -1,24 +1,28 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Building2, Eye, Info, Pencil, Plus, Power, Trash2 } from "lucide-react";
+import { Blocks, Building2, Eye, Info, Link2, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import type { Apartment } from "@/types";
 import { useDemoStore, formatApt } from "@/store/demo-store";
-import { BLOCKS, TYPOLOGIES, aptId } from "@/data/management";
-import { cn, includesText, uid } from "@/lib/utils";
+import { TYPOLOGIES, aptId, blockId } from "@/data/management";
+import { cn, includesText } from "@/lib/utils";
+import { useBlocks } from "@/hooks/use-blocks";
+import { useSession } from "@/hooks/use-session";
+import { can } from "@/config/permissions";
+import { apiJson } from "@/lib/api-client";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
 import { SearchInput } from "@/components/ui/search-input";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Toolbar } from "@/components/ui/toolbar";
@@ -26,10 +30,13 @@ import { DemoDataNote } from "@/components/ui/demo-badge";
 import { IconBtn } from "@/components/ui/icon-button";
 
 const schema = z.object({
-  block: z.string().regex(/^\d{2}$/, "Use 2 dígitos (ex.: 06)."),
-  number: z.string().regex(/^\d{3}$/, "Use 3 dígitos (ex.: 201)."),
+  block: z.string().min(1, "Seleccione o bloco."),
+  number: z
+    .string()
+    .trim()
+    .regex(/^[0-9A-Za-z-]{1,8}$/, "Use 1 a 8 letras ou algarismos (ex.: 201)."),
   typology: z.enum(["T2", "Duplex"]),
-  floor: z.coerce.number<number>().int().min(0, "Piso inválido.").max(30, "Piso inválido."),
+  floor: z.coerce.number<number>().int().min(-5, "Piso inválido.").max(200, "Piso inválido."),
   status: z.enum(["ocupado", "disponivel", "manutencao"]),
   active: z.boolean(),
   provisional: z.boolean(),
@@ -48,7 +55,7 @@ export default function ApartamentosPage() {
   const deleteApartment = useDemoStore((s) => s.deleteApartment);
 
   const [q, setQ] = useState(params.get("q") ?? "");
-  const [block, setBlock] = useState("");
+  const [block, setBlock] = useState(params.get("novo") === "1" ? "" : (params.get("bloco") ?? ""));
   const [typology, setTypology] = useState("");
   const [status, setStatus] = useState("");
   // ligação de "Pedidos de acesso": ?novo=1&bloco=03&numero=402&regresso=/painel/pedidos-acesso?id=…
@@ -56,9 +63,11 @@ export default function ApartamentosPage() {
   const returnTo = params.get("regresso")?.startsWith("/painel/") ? params.get("regresso")! : null;
   const [editing, setEditing] = useState<Apartment | "new" | null>(prefill ? "new" : null);
   const [viewing, setViewing] = useState<Apartment | null>(null);
-  const [deleting, setDeleting] = useState<Apartment | null>(null);
-
-  const blocks = useMemo(() => Array.from(new Set([...BLOCKS, ...apartments.map((a) => a.block)])).sort(), [apartments]);
+  // desactivar / eliminar: mostra primeiro os registos associados à fracção
+  const [linking, setLinking] = useState<{ apt: Apartment; mode: "desactivar" | "eliminar" } | null>(null);
+  const session = useSession();
+  const canBlocks = can(session?.role, "blocks.manage");
+  const { codes: blocks } = useBlocks();
   const resName = (id?: string) => residents.find((r) => r.id === id)?.name;
 
   const rows = useMemo(
@@ -82,21 +91,38 @@ export default function ApartamentosPage() {
   };
   const provisional = apartments.filter((a) => a.provisional).length;
 
+  const run = (fn: () => void, ok: string) => {
+    try {
+      fn();
+      toast.success(ok);
+      return true;
+    } catch (e) {
+      toast.error((e as Error).message);
+      return false;
+    }
+  };
   const toggleActive = (a: Apartment) => {
-    saveApartment({ ...a, active: !a.active });
-    toast.success(a.active ? `${formatApt(a)} desactivado` : `${formatApt(a)} reactivado`);
+    if (a.active) setLinking({ apt: a, mode: "desactivar" });
+    else run(() => saveApartment({ ...a, active: true }), `${formatApt(a)} reactivado`);
   };
 
   return (
     <>
       <PageHeader
-        eyebrow="Gestão"
-        title="Blocos e apartamentos"
-        description="Cadastro das fracções por bloco: numeração, tipologia, ocupação e associação de moradores."
+        eyebrow="Cadastros do Condomínio"
+        title="Fracções / apartamentos"
+        description="Cadastro das fracções por bloco: numeração, piso, tipologia e estado. Os blocos vêm do cadastro de blocos."
         actions={
-          <Button onClick={() => setEditing("new")}>
-            <Plus className="h-4 w-4" /> Novo apartamento
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {canBlocks && (
+              <Link href="/painel/blocos" className={buttonClass("outline")}>
+                <Blocks className="h-4 w-4" /> Blocos
+              </Link>
+            )}
+            <Button onClick={() => setEditing("new")}>
+              <Plus className="h-4 w-4" /> Novo apartamento
+            </Button>
+          </div>
         }
       />
 
@@ -104,9 +130,8 @@ export default function ApartamentosPage() {
         <div className="mb-6 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 px-5 py-4 text-sm text-amber-900">
           <Info className="mt-0.5 h-5 w-5 shrink-0" />
           <p>
-            <strong>Cadastro provisório:</strong> 10 blocos × 10 fracções = 100 apartamentos, com a proposta de 8 T2 + 2 Duplex por bloco (Duplex
-            assumidos nas fracções 501 e 502). {provisional} fracções aguardam validação — corrija a numeração ou a tipologia (T2 ou Duplex) se a
-            distribuição real for diferente. A quota é calculada pela tipologia: T2 = 300 000 Kz · Duplex = 600 000 Kz por trimestre.
+            <strong>Cadastro provisório:</strong> {provisional} fracções aguardam validação — corrija a numeração, o piso ou a tipologia (T2 ou
+            Duplex) se a distribuição real for diferente. A quota é calculada pela tipologia.
           </p>
         </div>
       )}
@@ -229,7 +254,7 @@ export default function ApartamentosPage() {
                   <IconBtn label={a.active ? "Desactivar" : "Reactivar"} onClick={() => toggleActive(a)}>
                     <Power className={cn("h-4 w-4", a.active ? "" : "text-emerald-700")} />
                   </IconBtn>
-                  <IconBtn label="Eliminar" danger onClick={() => setDeleting(a)}>
+                  <IconBtn label="Eliminar" danger onClick={() => setLinking({ apt: a, mode: "eliminar" })}>
                     <Trash2 className="h-4 w-4" />
                   </IconBtn>
                 </div>
@@ -247,14 +272,19 @@ export default function ApartamentosPage() {
         onClose={() => setEditing(null)}
         onSave={async (apt) => {
           const exists = apartments.some((a) => a.id === apt.id);
-          saveApartment(apt);
+          try {
+            saveApartment(apt);
+          } catch (e) {
+            toast.error((e as Error).message);
+            return;
+          }
           toast.success(exists ? "Apartamento actualizado" : "Apartamento adicionado", { description: formatApt(apt) });
           setEditing(null);
           if (returnTo && !exists) {
             // espera a confirmação do servidor antes de retomar o pedido de acesso
             const t0 = Date.now();
             while (useDemoStore.getState().pending > 0 && Date.now() - t0 < 15_000) await new Promise((r) => setTimeout(r, 120));
-            router.push(returnTo);
+            if (useDemoStore.getState().apartments.some((a) => a.id === apt.id)) router.push(returnTo);
           }
         }}
       />
@@ -302,16 +332,12 @@ export default function ApartamentosPage() {
         )}
       </Modal>
 
-      <ConfirmDialog
-        open={!!deleting}
-        onClose={() => setDeleting(null)}
-        title={`Eliminar ${deleting ? formatApt(deleting) : ""}?`}
-        description="Prefira desactivar fracções inexistentes para manter o histórico. Fracções com histórico (quotas, pagamentos) não podem ser eliminadas."
-        confirmLabel="Eliminar"
-        onConfirm={() => {
-          if (deleting) deleteApartment(deleting.id);
-          toast.success("Apartamento eliminado (demo).");
-        }}
+      <LinksDialog
+        key={linking ? `${linking.apt.id}:${linking.mode}` : "closed"}
+        target={linking}
+        onClose={() => setLinking(null)}
+        onDeactivate={(a) => run(() => saveApartment({ ...a, active: false }), `${formatApt(a)} desactivado — histórico preservado`) && setLinking(null)}
+        onDelete={(a) => run(() => deleteApartment(a.id), `${formatApt(a)} eliminado`) && setLinking(null)}
       />
     </>
   );
@@ -320,29 +346,59 @@ export default function ApartamentosPage() {
 function ApartmentForm({ open, apartment, initial, onClose, onSave }: { open: boolean; apartment: Apartment | null; initial?: { block?: string; number?: string }; onClose: () => void; onSave: (a: Apartment) => void }) {
   const residents = useDemoStore((s) => s.residents);
   const apartments = useDemoStore((s) => s.apartments);
+  const saveBlock = useDemoStore((s) => s.saveBlock);
+  const { blocks, activeCodes } = useBlocks();
+  const session = useSession();
+  const canLink = can(session?.role, "residents.manage");
+  const canBlocks = can(session?.role, "blocks.manage");
+  const wanted = initial?.block?.trim().toUpperCase();
+  const wantedBlock = wanted ? blocks.find((b) => b.code === wanted) : undefined;
+  // fracções novas: só blocos activos · consulta/edição: mantém o bloco histórico visível
+  const options = apartment && !activeCodes.includes(apartment.block) ? [...activeCodes, apartment.block] : activeCodes;
   const {
     register,
     handleSubmit,
     setError,
+    setValue,
     formState: { errors },
   } = useForm<FormData>({
     resolver: zodResolver(schema),
     defaultValues: apartment
       ? { ...apartment, residentId: apartment.residentId ?? "", notes: apartment.notes ?? "" }
-      : { block: initial?.block && BLOCKS.includes(initial.block) ? initial.block : "01", number: initial?.number ?? "", typology: "T2", floor: Math.max(1, Number((initial?.number ?? "1")[0]) || 1), status: "disponivel", active: true, provisional: false, ownerName: "", residentId: "", notes: "" },
+      : { block: wanted && activeCodes.includes(wanted) ? wanted : "", number: initial?.number ?? "", typology: "T2", floor: Math.max(1, Number((initial?.number ?? "1")[0]) || 1), status: "disponivel", active: true, provisional: false, ownerName: "", residentId: "", notes: "" },
   });
+  // o bloco pedido passa a existir (registado aqui ou noutro separador): selecciona-o
+  useEffect(() => {
+    if (!apartment && wanted && activeCodes.includes(wanted)) setValue("block", wanted);
+  }, [apartment, wanted, activeCodes, setValue]);
+
+  const registerWanted = () => {
+    if (!wanted) return;
+    try {
+      if (wantedBlock) saveBlock({ ...wantedBlock, active: true });
+      else saveBlock({ id: blockId(wanted), code: wanted, name: `Bloco ${wanted}`, active: true });
+      toast.success(`Bloco ${wanted} ${wantedBlock ? "reactivado" : "registado"}`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
 
   const submit = (d: FormData) => {
-    const duplicate = apartments.some((a) => a.block === d.block && a.number === d.number && a.id !== apartment?.id);
+    const number = d.number.trim().toUpperCase();
+    const duplicate = apartments.some((a) => a.block === d.block && a.number === number && a.id !== apartment?.id);
     if (duplicate) {
-      setError("number", { message: `Já existe o apartamento ${d.number} no Bloco ${d.block}.` });
+      setError("number", { message: `Já existe o apartamento ${number} no Bloco ${d.block}.` });
       return;
     }
-    const id = apartment?.id ?? (apartments.some((a) => a.id === aptId(d.block, d.number)) ? uid("apt") : aptId(d.block, d.number));
+    if (!apartment && !activeCodes.includes(d.block)) {
+      setError("block", { message: "Seleccione um bloco activo." });
+      return;
+    }
+    const id = apartment?.id ?? aptId(d.block, number);
     onSave({
       id,
       block: d.block,
-      number: d.number,
+      number,
       floor: d.floor,
       typology: d.typology,
       status: d.status,
@@ -372,12 +428,29 @@ function ApartmentForm({ open, apartment, initial, onClose, onSave }: { open: bo
         </>
       }
     >
+      {!apartment && wanted && !activeCodes.includes(wanted) && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm text-amber-900" data-testid="block-missing">
+          <Info className="h-5 w-5 shrink-0" />
+          <p className="flex-1">
+            O Bloco {wanted} {wantedBlock ? "está desactivado" : "ainda não está registado"} no cadastro de blocos.
+          </p>
+          {canBlocks ? (
+            <Button size="sm" variant="outline" onClick={registerWanted}>
+              <Blocks className="h-4 w-4" /> {wantedBlock ? `Reactivar Bloco ${wanted}` : `Registar Bloco ${wanted}`}
+            </Button>
+          ) : (
+            <span className="text-xs">Peça o registo do bloco a quem gere o cadastro.</span>
+          )}
+        </div>
+      )}
       <form id="apt-form" onSubmit={handleSubmit(submit)} noValidate className="grid gap-4 sm:grid-cols-2">
-        <Field label="Bloco" required error={errors.block?.message}>
+        <Field label="Bloco" required error={errors.block?.message} hint={apartment ? undefined : "Apenas blocos activos do cadastro."}>
           <Select {...register("block")} invalid={!!errors.block}>
-            {BLOCKS.map((b) => (
+            <option value="">— Seleccione —</option>
+            {options.map((b) => (
               <option key={b} value={b}>
                 Bloco {b}
+                {activeCodes.includes(b) ? "" : " (desactivado)"}
               </option>
             ))}
           </Select>
@@ -405,8 +478,12 @@ function ApartmentForm({ open, apartment, initial, onClose, onSave }: { open: bo
         <Field label="Proprietário">
           <Input {...register("ownerName")} />
         </Field>
-        <Field label="Morador associado" className="sm:col-span-2">
-          <Select {...register("residentId")}>
+        <Field
+          label="Morador associado"
+          className="sm:col-span-2"
+          hint={canLink ? undefined : "A associação de moradores é feita em Pedidos de acesso ou em Moradores, pelos perfis autorizados."}
+        >
+          <Select {...register("residentId")} disabled={!canLink}>
             <option value="">— Sem morador associado —</option>
             {residents.map((r) => (
               <option key={r.id} value={r.id}>
@@ -425,6 +502,97 @@ function ApartmentForm({ open, apartment, initial, onClose, onSave }: { open: bo
           <input type="checkbox" className="h-4 w-4 accent-navy-900" {...register("provisional")} /> Cadastro provisório (por validar)
         </label>
       </form>
+    </Modal>
+  );
+}
+
+interface LinkReport {
+  apartment: { id: string; block: string; number: string; active: boolean };
+  links: Record<string, number> & { total: number; summary: string; deletable: boolean };
+}
+
+const LINK_ROWS: [string, string][] = [
+  ["residents", "Moradores associados"],
+  ["occupancies", "Ocupações (histórico)"],
+  ["holders", "Titularidades (proprietários/inquilinos)"],
+  ["accessRequests", "Pedidos de acesso"],
+  ["quotas", "Quotas"],
+  ["payments", "Pagamentos"],
+  ["receipts", "Recibos"],
+  ["charges", "Encargos"],
+  ["reservations", "Reservas"],
+  ["moveOuts", "Desocupações"],
+  ["visits", "Visitas"],
+  ["declarations", "Declarações"],
+  ["files", "Ficheiros"],
+];
+
+/** Mostra os registos associados à fracção antes de a desactivar ou eliminar. */
+function LinksDialog({ target, onClose, onDeactivate, onDelete }: { target: { apt: Apartment; mode: "desactivar" | "eliminar" } | null; onClose: () => void; onDeactivate: (a: Apartment) => void; onDelete: (a: Apartment) => void }) {
+  const [data, setData] = useState<LinkReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const id = target?.apt.id;
+  useEffect(() => {
+    if (!id) return;
+    let alive = true;
+    apiJson<LinkReport>(`/api/apartments/${encodeURIComponent(id)}/links`)
+      .then((r) => alive && setData(r))
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+  if (!target) return null;
+  const { apt, mode } = target;
+  const l = data?.links;
+  const rows = l ? LINK_ROWS.filter(([k]) => (l[k] ?? 0) > 0) : [];
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`${mode === "eliminar" ? "Eliminar" : "Desactivar"} ${formatApt(apt)}?`}
+      description="Registos associados a esta fracção"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          {apt.active && (
+            <Button variant={mode === "desactivar" ? "primary" : "outline"} disabled={!data} onClick={() => onDeactivate(apt)}>
+              <Power className="h-4 w-4" /> Desactivar
+            </Button>
+          )}
+          {mode === "eliminar" && (
+            <Button variant="danger" disabled={!l?.deletable} onClick={() => onDelete(apt)}>
+              <Trash2 className="h-4 w-4" /> Eliminar
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div data-testid="apartment-links" className="space-y-3 text-sm">
+        {error && <p className="text-red-700">{error}</p>}
+        {!data && !error && <p className="text-graphite-500">A verificar os registos associados…</p>}
+        {l && rows.length === 0 && <p className="rounded-xl bg-emerald-50 p-3 text-emerald-900">Sem registos associados: a fracção pode ser eliminada.</p>}
+        {l && rows.length > 0 && (
+          <>
+            <ul className="divide-y divide-graphite-100 rounded-xl border border-graphite-100">
+              {rows.map(([k, label]) => (
+                <li key={k} className="flex items-center justify-between px-3 py-2">
+                  <span className="flex items-center gap-2 text-graphite-700">
+                    <Link2 className="h-3.5 w-3.5 text-graphite-400" /> {label}
+                  </span>
+                  <span className="font-semibold text-navy-900 tabular-nums">{l[k]}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="rounded-xl bg-amber-50 p-3 text-amber-900">
+              {mode === "eliminar" ? "Esta fracção tem histórico e não pode ser eliminada. " : ""}A desactivação mantém todos estes registos e vínculos (quotas,
+              pagamentos, recibos, titulares, moradores e pedidos) — a fracção deixa apenas de aceitar novos registos.
+            </p>
+          </>
+        )}
+      </div>
     </Modal>
   );
 }

@@ -4,22 +4,26 @@ import { PageHero } from "@/components/site/page-hero";
 import { ContactForm } from "@/components/site/contact-form";
 import { LocationMap } from "@/components/site/location-map";
 import { Reveal } from "@/components/site/reveal";
-import { siteConfig } from "@/config/site";
+import { pic, shown, siteContent, txt } from "@/server/site-data";
+
+export const revalidate = 3600;
 
 export const metadata: Metadata = { title: "Contactos", description: "Contacte o Residencial Laguna, em Talatona, Luanda." };
 
-export default function ContactosPage() {
-  const c = siteConfig.contacts;
+export default async function ContactosPage() {
+  const page = await siteContent("contactos");
+  const d = page.dados;
+  const v = (k: string) => txt(d, k) || null;
   const items = [
-    { icon: MapPin, label: "Morada", value: `${siteConfig.location.address}, Luanda, Angola` },
-    { icon: Phone, label: "Telefone", value: c.phone },
-    { icon: Phone, label: "Administração", value: c.adminPhone ? `${c.adminPhone} · ${siteConfig.administrator.name}` : null },
-    { icon: Mail, label: "Email", value: c.email },
-    { icon: Clock, label: "Atendimento", value: c.officeHours },
+    { icon: MapPin, label: "Morada", value: v("address") },
+    { icon: Phone, label: "Telefone", value: v("phone") },
+    { icon: Phone, label: "Administração", value: v("adminPhone") ? `${v("adminPhone")}${v("adminName") ? ` · ${v("adminName")}` : ""}` : null },
+    { icon: Mail, label: "Email", value: v("email") },
+    { icon: Clock, label: "Atendimento", value: v("officeHours") },
   ];
   return (
     <>
-      <PageHero image="/images/laguna/fachadas/entrada-principal.webp" eyebrow="Contactos" title="Fale connosco" description="Envie-nos a sua mensagem ou visite-nos em Talatona." crumbs={[{ label: "Contactos" }]} />
+      <PageHero image={pic(page.hero, "image")?.src ?? "/images/laguna/fachadas/entrada-principal.webp"} eyebrow={txt(page.hero, "eyebrow")} title={txt(page.hero, "title")} description={txt(page.hero, "description")} crumbs={[{ label: "Contactos" }]} />
       <section className="py-20">
         <div className="container-site grid gap-12 lg:grid-cols-5">
           <div className="space-y-4 lg:col-span-2">
@@ -35,15 +39,19 @@ export default function ContactosPage() {
               </Reveal>
             ))}
           </div>
-          <Reveal className="rounded-[2rem] border border-graphite-100 bg-white p-6 shadow-lift sm:p-10 lg:col-span-3">
-            <h2 className="mb-1 font-display text-3xl text-navy-900">Envie uma mensagem</h2>
-            <p className="mb-8 text-sm text-graphite-500">Responderemos com a maior brevidade possível.</p>
-            <ContactForm />
-          </Reveal>
+          {shown(page.formulario) && (
+            <Reveal className="rounded-[2rem] border border-graphite-100 bg-white p-6 shadow-lift sm:p-10 lg:col-span-3">
+              <h2 className="mb-1 font-display text-3xl text-navy-900">{txt(page.formulario, "title")}</h2>
+              <p className="mb-8 text-sm text-graphite-500">{txt(page.formulario, "description")}</p>
+              <ContactForm />
+            </Reveal>
+          )}
         </div>
-        <div className="container-site mt-16">
-          <LocationMap className="h-[420px]" />
-        </div>
+        {shown(page.mapa) && (
+          <div className="container-site mt-16">
+            <LocationMap className="h-[420px]" />
+          </div>
+        )}
       </section>
     </>
   );

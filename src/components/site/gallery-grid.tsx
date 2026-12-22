@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { Expand } from "lucide-react";
-import Image from "next/image";
+import { SiteImage as Image } from "@/components/site/site-image";
 import { useMemo, useState } from "react";
 import type { GalleryImage } from "@/types";
 import { galleryCategories } from "@/data/gallery";

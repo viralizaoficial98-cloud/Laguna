@@ -73,9 +73,10 @@ export function cleanRequest(i: RequestFields, partial = false) {
     out.phone = (raw.trim().startsWith("+") ? "+" : "") + digits;
   }
   if (!partial || i.block !== undefined) {
-    const b = cleanText(i.block).replace(/^bloco\s*/i, "");
-    if (!/^\d{1,2}$/.test(b) || Number(b) < 1) throw new ActionError("Indique o bloco (número, ex.: 03).", 400);
-    out.block = b.padStart(2, "0");
+    const b = cleanText(i.block).replace(/^bloco\s*/i, "").toUpperCase();
+    if (!/^[0-9A-Z]{1,4}$/.test(b) || /^0+$/.test(b)) throw new ActionError("Indique o bloco (ex.: 03).", 400);
+    // "3" → "03" (códigos numéricos de um dígito seguem a numeração do cadastro); os restantes mantêm-se
+    out.block = /^\d$/.test(b) ? b.padStart(2, "0") : b;
   }
   if (!partial || i.number !== undefined) {
     const n = cleanText(i.number).toUpperCase().replace(/\s+/g, "");
@@ -98,6 +99,12 @@ const pendingKeyOf = (email: string, block: string, number: string) => `${email}
 export async function publicFractions() {
   const rows = await prisma.apartment.findMany({ where: { active: true }, select: { block: true, number: true }, orderBy: [{ block: "asc" }, { number: "asc" }] });
   return rows;
+}
+
+/** Público: códigos dos blocos activos do cadastro (para o selector do pedido de acesso). */
+export async function publicBlocks() {
+  const rows = await prisma.block.findMany({ where: { active: true }, select: { code: true }, orderBy: { code: "asc" } });
+  return rows.map((r) => r.code);
 }
 
 export async function submitAccessRequest(input: RequestFields & { clientKey?: string; website?: string }, rawIp: string | null) {
@@ -293,7 +300,7 @@ async function approveTx(tx: Tx, sess: Session, id: string, a: ApproveInput) {
   if (!RELATIONS.includes(relation)) throw new ActionError("Tipo de vínculo inválido.", 400);
   const apartmentId = a.apartmentId ?? r.apartmentId;
   const apt = apartmentId ? await tx.apartment.findUnique({ where: { id: apartmentId } }) : await tx.apartment.findUnique({ where: { block_number: { block: r.block, number: r.number } } });
-  if (!apt || !apt.active) throw needs("fraccao_inexistente", `A fracção Bloco ${r.block} · ${r.number} não está cadastrada (ou está desactivada). Crie-a em "Blocos e apartamentos" e retome este pedido.`, { block: r.block, number: r.number });
+  if (!apt || !apt.active) throw needs("fraccao_inexistente", `A fracção Bloco ${r.block} · ${r.number} não está cadastrada (ou está desactivada). Crie-a em "Fracções / apartamentos" (e o bloco em "Blocos", se necessário) e retome este pedido.`, { block: r.block, number: r.number });
 
   // 1) conta existente com o mesmo e-mail
   const existingUser = await tx.user.findUnique({ where: { email: r.email } });

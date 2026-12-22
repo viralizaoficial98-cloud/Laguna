@@ -63,6 +63,31 @@ export function projectFor(sess: Session, d: DemoData): DemoData {
     };
   }
 
+  // Administrador de Configuração: cadastro (blocos, fracções, moradores, ocupações) — nada financeiro, operacional ou de pessoal
+  if (sess.role === "configurador") {
+    return {
+      ...base,
+      quotas: none(),
+      payments: none(),
+      charges: none(),
+      expenses: none(),
+      expenseClasses: none(),
+      suppliers: none(),
+      circulars: none(),
+      notices: none(),
+      documents: none(),
+      visits: none(),
+      visitChecks: none(),
+      accessLogs: none(),
+      occurrences: none(),
+      elevators: none(),
+      opsTasks: none(),
+      halls: none(),
+      reservations: none(),
+      moveOuts: none(),
+    };
+  }
+
   if (sess.role === "gestor" || sess.role === "financeiro") {
     return {
       ...base,

@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { SiteImage as Image } from "@/components/site/site-image";
 import type { Infrastructure } from "@/types";
 import { InfraIcon } from "./infra-icon";
 
@@ -6,7 +6,7 @@ export function InfraCard({ infra }: { infra: Infrastructure }) {
   return (
     <article className="group relative h-full overflow-hidden rounded-3xl bg-navy-950 shadow-soft transition-all duration-500 hover:-translate-y-1 hover:shadow-lift">
       <div className="relative aspect-[4/5] sm:aspect-[4/4.6]">
-        <Image src={infra.image} alt={infra.name} fill sizes="(min-width:1024px) 33vw, (min-width:640px) 50vw, 100vw" className="object-cover transition-transform duration-[1.2s] ease-out group-hover:scale-110" />
+        <Image src={infra.image} alt={infra.imageAlt ?? infra.name} fill sizes="(min-width:1024px) 33vw, (min-width:640px) 50vw, 100vw" className="object-cover transition-transform duration-[1.2s] ease-out group-hover:scale-110" />
         <div className="absolute inset-0 bg-gradient-to-t from-navy-950 via-navy-950/40 to-transparent" />
       </div>
       <div className="absolute inset-x-0 bottom-0 p-6">

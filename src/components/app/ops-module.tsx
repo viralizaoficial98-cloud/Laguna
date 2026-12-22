@@ -8,7 +8,7 @@ import { useDemoStore } from "@/store/demo-store";
 import { useSession } from "@/hooks/use-session";
 import { taskState, useOperations } from "@/hooks/use-operations";
 import { can } from "@/config/permissions";
-import { BLOCKS } from "@/data/management";
+import { useBlockCodes } from "@/hooks/use-blocks";
 import { cn, formatDate, formatDateTime, formatKz, includesText, todayISO, uid } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -375,6 +375,7 @@ export function OpsModule({ config }: { config: OpsModuleConfig }) {
 }
 
 function TaskForm({ config, task, onClose }: { config: OpsModuleConfig; task: OpsTask | null; onClose: () => void }) {
+  const blockCodes = useBlockCodes();
   const saveTask = useDemoStore((s) => s.saveOpsTask);
   const isMaint = config.area === "manutencao";
   const [title, setTitle] = useState(task?.title ?? "");
@@ -456,7 +457,7 @@ function TaskForm({ config, task, onClose }: { config: OpsModuleConfig; task: Op
         <Field label="Bloco">
           <Select value={block} onChange={(e) => setBlock(e.target.value)}>
             <option value="">—</option>
-            {BLOCKS.map((b) => (
+            {blockCodes.map((b) => (
               <option key={b} value={b}>
                 Bloco {b}
               </option>

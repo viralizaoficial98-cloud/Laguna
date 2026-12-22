@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import Image from "next/image";
+import { SiteImage as Image } from "@/components/site/site-image";
 import { useCallback, useEffect } from "react";
 import { createPortal } from "react-dom";
 import type { GalleryImage } from "@/types";

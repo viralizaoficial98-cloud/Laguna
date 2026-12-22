@@ -57,7 +57,7 @@ const REFS: Partial<Record<CollectionName, [string, CollectionName][]>> = {
   visitChecks: [["visitId", "visits"]],
 };
 
-const ROLES = ["administrador", "gestor", "financeiro", "morador", "porteiro", "assistente"];
+const ROLES = ["administrador", "gestor", "financeiro", "morador", "porteiro", "assistente", "configurador"];
 /** Valores aceites pelas colunas ENUM (ex.: tipologias exclusivamente T2 e Duplex). */
 const ENUMS: Partial<Record<CollectionName, Record<string, string[]>>> = {
   apartments: { typology: ["T2", "Duplex"] },
@@ -233,6 +233,13 @@ export async function applyImport(tx: Tx, incoming: DemoData, opts: ApplyOptions
     inserted += toCreate.length;
     updated += toUpdate.length;
     touched[c] = [...toCreate, ...toUpdate];
+  }
+  // fracções importadas de blocos ainda sem registo: regista o bloco (o cadastro de blocos fica completo)
+  if (touched.apartments?.length) {
+    const codes = [...new Set(touched.apartments.map((a) => String(a.block)))];
+    const known = new Set((await tx.block.findMany({ where: { code: { in: codes } }, select: { code: true } })).map((b) => b.code));
+    const missing = codes.filter((c) => !known.has(c));
+    if (missing.length) await tx.block.createMany({ data: missing.map((code) => ({ id: `blk_${code}`, code, name: `Bloco ${code}`, active: true, createdBy: "Importação" })), skipDuplicates: true });
   }
   if (touched.reservations?.length) await syncReservationSlots(tx, touched.reservations as unknown as DemoData["reservations"]);
   if (touched.payments?.length) await syncPendingPayments(tx, touched.payments as unknown as DemoData["payments"]);

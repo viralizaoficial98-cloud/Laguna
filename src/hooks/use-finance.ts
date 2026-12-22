@@ -3,7 +3,8 @@
 import { useMemo } from "react";
 import { useDemoStore } from "@/store/demo-store";
 import { currentQuarter, formatQuarter, parseQuarter, quarterOf, todayISO } from "@/lib/utils";
-import { BLOCKS, TYPOLOGIES } from "@/data/management";
+import { TYPOLOGIES } from "@/data/management";
+import { useBlockCodes } from "@/hooks/use-blocks";
 import { expenseIndicators } from "@/domain/finance-indicators";
 import { sumKz } from "@/lib/money";
 import type { Quota, TypologyCode } from "@/types";
@@ -31,6 +32,7 @@ function inPeriod(period: string, f: FinanceFilter) {
  * - por cobrar (pendente): remanescente no prazo · dívida vencida: remanescente após a data limite
  */
 export function useFinance(filter: FinanceFilter = {}) {
+  const blockCodes = useBlockCodes();
   const quotas = useDemoStore((s) => s.quotas);
   const payments = useDemoStore((s) => s.payments);
   const apartments = useDemoStore((s) => s.apartments);
@@ -100,7 +102,7 @@ export function useFinance(filter: FinanceFilter = {}) {
 
     const expensesByCategory = exp.byCategory;
 
-    const byBlock = BLOCKS.map((b) => {
+    const byBlock = blockCodes.map((b) => {
       const list = scoped.filter((q) => aptOf.get(q.apartmentId)?.block === b);
       const paid = list.filter((q) => q.status === "pago").length;
       return {
@@ -184,5 +186,5 @@ export function useFinance(filter: FinanceFilter = {}) {
       quarterExpected: current?.prevista ?? 0,
       years: Array.from(new Set(quotas.map((q) => q.year))).sort(),
     };
-  }, [quotas, payments, apartments, fixedExpenses, opsTasks, reservations, year, quarter, block, typology]);
+  }, [quotas, payments, apartments, fixedExpenses, opsTasks, reservations, year, quarter, block, typology, blockCodes]);
 }
