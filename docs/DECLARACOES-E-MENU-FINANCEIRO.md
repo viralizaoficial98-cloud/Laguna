@@ -1,0 +1,86 @@
+# Declarações (titular, emissão com/sem assinatura, verificação) e menu do Gestor Financeiro
+
+## Onde está o código
+
+| Área | Ficheiros |
+| --- | --- |
+| Formulário de emissão / detalhe | `src/components/app/mgmt/declarations-view.tsx` (`IssueForm`, `DeclarationDetail`) |
+| Regras e emissão | `src/server/mgmt/declarations.ts` (`listEligibleHolders`, `resolveHolder`, operações `prepare`, `sign`, `issue_unsigned`, `declarationPdf`, `verifyByCode`) |
+| Gerador do PDF | `src/server/mgmt/declaration-pdf.ts` |
+| APIs | `GET /api/declarations/eligible`, `GET /api/declarations/:id/pdf` (`?previa=com_assinatura|sem_assinatura` para a pré-visualização) |
+| Verificação pública (QR) | `src/components/auth/verify-view.tsx`, `/api/verify` |
+| Menus | `src/config/navigation.ts` (`financeNavigation`), `src/components/app/topbar.tsx` (pesquisa), `src/components/app/dashboards/financeiro-dashboard.tsx` |
+
+## 1. PDF
+
+- Bloco de assinatura: «A Administração» logo abaixo da linha; o espaço acima da linha fica livre para a imagem
+  ou para assinar à mão. O nome do signatário só aparece quando o documento é emitido com assinatura.
+- Removida a linha «Bloco · Tipologia»; mantém-se «Fracção» (ex.: 06-201).
+- Rodapé: «+244 927 527 294» (`siteConfig.contacts.adminPhone`), na pré-visualização e no PDF final.
+- Verificado em A4 com um nome completo longo (fictício): uma página, sem sobreposições, QR legível.
+
+## 2. Titular da declaração
+
+- Ao escolher bloco e fracção, o formulário carrega os moradores elegíveis da unidade (titularidade → proprietário;
+  residência → moradores activos e inquilino). Mudar de fracção ou de tipo limpa a selecção e recarrega a lista.
+- Sem elegíveis: mensagem clara e o botão fica desactivado. O servidor também recusa.
+- Num pedido do portal, o requerente vem pré-seleccionado. Se o emissor escolher outro nome, aparece um aviso com o
+  novo titular e a confirmação final mostra titular, fracção e modo.
+- O servidor exige `declarations.manage` e confirma que o titular pertence à fracção (422 caso contrário).
+- O nome completo usado é gravado na declaração (`subjectName`) e a referência em `residentId` / `partyId`;
+  alterações posteriores do cadastro não mudam um documento emitido.
+- O requerente fica em `requesterResidentId` e mantém o acesso ao documento mesmo que o titular seja outro morador.
+
+## 3. Emitir com / sem assinatura
+
+- «Emitir com assinatura» (`declarations.sign` + imagem de assinatura activa) e «Emitir sem assinatura»
+  (`declarations.manage`). Ambos exigem confirmação e geram número, data de emissão, código e QR.
+- O PDF sem assinatura tem o bloco «A Administração» com a linha em branco, sem imagem e sem nota de assinatura.
+- Ficam registados `signatureMode`, `issuedAt`, `issuedByUserId`, `issuedByName` (e os campos do signatário
+  quando assinado), além do histórico e da auditoria.
+- Descarregamento: `GET /api/declarations/:id/pdf` — Administração/Gestor/Financeiro; o morador requerente ou
+  titular apenas depois de emitida. Outras contas: 403; sem sessão: 401. Assinar o papel mais tarde não altera o
+  estado electrónico.
+
+## 4. Verificação pública
+
+- O QR contém apenas `/verificar?codigo=…` (sem dados pessoais).
+- Mostra o nome completo do titular; «Assinado por Nome — Administração» ou «Emitido por Nome — Administração»
+  com «Emitido sem assinatura».
+- As declarações anteriores mantêm PDF, hash e código; a migração marca-as como `com_assinatura`.
+
+## 5. Menu do Gestor Financeiro
+
+Grupos: **Dashboard** (Dashboard financeiro), **Gestão Financeira** (Receitas, Despesas, Mapas mensal e trimestral,
+Famílias de despesa, Fornecedores, Orçamento e execução, Relatórios financeiros) e **Gestão de Pessoal**
+(Trabalhadores, Folhas salariais). Saem do menu: Quotas, Pagamentos e comprovativos, Registar pagamento presencial,
+Conta corrente e os outros grupos. Os atalhos do dashboard e a pesquisa global seguem o mesmo menu. Os outros
+perfis mantêm a navegação.
+
+Permissões: o Gestor Financeiro recebe `staff.view` e `payroll.view` (consulta, incluindo a exportação CSV da folha).
+Não recebe `staff.manage`, `payroll.manage`, `payroll.validate` nem acesso administrativo.
+
+**Acessos directos que continuam (só a navegação mudou):** por URL ou API, o Gestor Financeiro continua a poder
+abrir o que as permissões já lhe davam, ou seja quotas, pagamentos e validação de comprovativos, pagamento
+presencial, conta corrente, fracções, moradores (consulta), desocupações, reservas, ocorrências (consulta),
+circulares/comunicados (leitura) e declarações (download). Se for preciso bloquear algum destes acessos, isso é uma
+alteração de permissões à parte.
+
+## Migração
+
+`prisma/migrations/20261230000000_declaracoes_titular_emissao` (só adiciona colunas e um índice; não altera PDFs,
+hashes nem códigos):
+
+1. Cópia de segurança da base (`mysqldump`).
+2. Validar numa cópia de teste com declarações existentes: `npx prisma migrate deploy` e depois
+   `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma` (deve sair vazio).
+3. Conferir: `SELECT number, signatureMode, issuedByName, requesterResidentId FROM declarations;` — as emitidas antigas
+   ficam `com_assinatura`; os pedidos do portal recebem `requesterResidentId`.
+4. Em produção: `npx prisma migrate deploy`, `npm run build` e reiniciar a aplicação.
+
+## Testes
+
+`npm run test:declaracoes` (base de TESTE povoada, servidor em `BASE_URL`) cobre: dois moradores na mesma fracção,
+fracção sem moradores, titular de outra fracção recusado, emissão sem/com assinatura, pré-visualização, conteúdo do
+PDF (rodapé, «A Administração», sem «Tipologia»), requerente descarrega e outra conta recusada, verificação (nome
+completo, Assinado/Emitido por), declarações antigas (código e hash) e o menu do Gestor Financeiro.

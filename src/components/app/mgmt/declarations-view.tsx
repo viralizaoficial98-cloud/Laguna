@@ -29,6 +29,9 @@ export interface Decl {
   typeCode: string;
   typeName: string;
   apartmentId: string;
+  residentId: string | null;
+  requesterResidentId: string | null;
+  holderRef: string | null;
   subjectName: string;
   purpose: string | null;
   status: "solicitada" | "em_analise" | "aguardando_assinatura" | "emitida" | "rejeitada" | "cancelada" | "anulada";
@@ -41,12 +44,22 @@ export interface Decl {
   signerName: string | null;
   signerTitle: string | null;
   signedAt: string | null;
+  signatureMode: "com_assinatura" | "sem_assinatura" | null;
+  issuedAt: string | null;
+  issuedByName: string | null;
   pdfFileId: string | null;
   verificationCode: string | null;
   revokedAt: string | null;
   revokeReason: string | null;
   history: { at: string; by: string; text: string }[];
 }
+interface Candidate {
+  ref: string;
+  name: string;
+  label: string;
+  kind: string;
+}
+const pdfHref = (d: Decl) => `/api/declarations/${d.id}/pdf`;
 interface DType {
   code: string;
   name: string;
@@ -139,11 +152,12 @@ function ResidentDeclarations() {
                     </span>
                     {d.rejectionReason && <span className="block text-xs text-red-600">Rejeitada: {d.rejectionReason}</span>}
                     {d.revokeReason && <span className="block text-xs text-amber-700">Anulada: {d.revokeReason}</span>}
+                    {d.status === "emitida" && d.signatureMode === "sem_assinatura" && <span className="block text-xs text-graphite-500">Emitida sem assinatura — a cópia impressa é assinada à mão pela Administração.</span>}
                   </span>
                   <span className="flex items-center gap-2">
                     <StatusBadge status={`decl_${d.status}`} />
                     {d.status === "emitida" && d.pdfFileId && (
-                      <a href={`/api/files/${d.pdfFileId}`} target="_blank" rel="noreferrer" className={buttonClass("outline", "sm")}>
+                      <a href={pdfHref(d)} target="_blank" rel="noreferrer" className={buttonClass("outline", "sm")} data-testid={`download-${d.number}`}>
                         <Download className="h-3.5 w-3.5" /> Descarregar
                       </a>
                     )}
@@ -183,7 +197,7 @@ function StaffDeclarations({ mode }: { mode: DeclMode }) {
   const titles: Record<DeclMode, [string, string]> = {
     solicitacoes: ["Solicitações de declarações", "Pedidos dos moradores e pedidos presenciais. Analise, prepare e envie para assinatura."],
     emitir: ["Emitir declaração", "Pedido presencial: a declaração é preparada com os dados verificados da fracção."],
-    pendentes: ["Documentos pendentes", "Declarações revistas a aguardar assinatura."],
+    pendentes: ["Documentos pendentes", "Declarações revistas a aguardar emissão (com ou sem assinatura)."],
     assinados: ["Documentos assinados", "Declarações emitidas (com verificação por QR) e documentos anulados."],
   };
   const selected = all.find((d) => d.id === open) ?? null;
@@ -230,30 +244,50 @@ function StaffDeclarations({ mode }: { mode: DeclMode }) {
   );
 }
 
+/** Moradores/titulares elegíveis da fracção (validados de novo no servidor na emissão). */
+function useCandidates(aptId: string, typeCode: string) {
+  const url = aptId ? `/api/declarations/eligible?apartmentId=${encodeURIComponent(aptId)}&typeCode=${encodeURIComponent(typeCode)}` : null;
+  const [state, setState] = useState<{ url: string; list: Candidate[] | null; error: string | null } | null>(null);
+  useEffect(() => {
+    if (!url) return;
+    let alive = true;
+    apiJson<{ candidates: Candidate[] }>(url)
+      .then((d) => alive && setState({ url, list: d.candidates, error: null }))
+      .catch((e) => alive && setState({ url, list: null, error: e instanceof Error ? e.message : "Erro" }));
+    return () => {
+      alive = false;
+    };
+  }, [url]);
+  // só usa a resposta da fracção actual (nunca a lista da fracção anterior)
+  const cur = state && state.url === url ? state : null;
+  return { candidates: cur?.list ?? null, error: cur?.error ?? null };
+}
+
 function IssueForm({ types, onCreated }: { types: DType[]; onCreated: (id: string) => void }) {
   const blockCodes = useBlockCodes();
   const params = useSearchParams();
   const router = useRouter();
   const apartments = useDemoStore((s) => s.apartments);
   const initial = apartments.find((a) => a.id === params.get("apt"));
-  const [block, setBlock] = useState(initial?.block ?? "01");
+  const [block, setBlock] = useState(initial?.block ?? blockCodes[0] ?? "01");
   const [aptId, setAptId] = useState(initial?.id ?? "");
   const [typeCode, setTypeCode] = useState("");
-  const [subject, setSubject] = useState<"morador" | "proprietario" | "inquilino">("morador");
+  const [holder, setHolder] = useState("");
   const [purpose, setPurpose] = useState("");
   const [busy, setBusy] = useState(false);
   const type = types.find((t) => t.code === typeCode);
-  useEffect(() => {
-    // a titularidade refere-se ao proprietário
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (type?.requirement === "titularidade") setSubject("proprietario");
-  }, [type]);
+  const { candidates, error } = useCandidates(aptId, typeCode);
+  const chosen = candidates?.find((c) => c.ref === holder) ?? null;
+  // a lista muda com a fracção/tipo: uma selecção que deixou de ser elegível é limpa
+  const valid = !!chosen;
+  const changeApt = (id: string) => (setAptId(id), setHolder(""));
   const submit = async () => {
     if (!typeCode || !aptId) return toast.error("Seleccione o tipo e a fracção.");
+    if (!valid) return toast.error("Seleccione o titular da declaração.");
     setBusy(true);
     try {
-      const r = await apiJson<{ declaration: Decl }>("/api/declarations", { method: "POST", json: { typeCode, apartmentId: aptId, subject, purpose } });
-      toast.success(`Declaração ${r.declaration.number} criada — reveja e envie para assinatura.`);
+      const r = await apiJson<{ declaration: Decl }>("/api/declarations", { method: "POST", json: { typeCode, apartmentId: aptId, holder, purpose } });
+      toast.success(`Declaração ${r.declaration.number} criada em nome de ${r.declaration.subjectName} — reveja e emita.`);
       onCreated(r.declaration.id);
       router.replace("/painel/declaracoes/emitir");
     } catch (e) {
@@ -266,7 +300,7 @@ function IssueForm({ types, onCreated }: { types: DType[]; onCreated: (id: strin
     <Card className="max-w-3xl">
       <CardBody className="grid gap-4 sm:grid-cols-2" data-testid="declaration-issue">
         <Field label="Tipo de declaração" required className="sm:col-span-2" hint={type ? REQ[type.requirement] : undefined}>
-          <Select value={typeCode} onChange={(e) => setTypeCode(e.target.value)} aria-label="Tipo de declaração">
+          <Select value={typeCode} onChange={(e) => (setTypeCode(e.target.value), setHolder(""))} aria-label="Tipo de declaração">
             <option value="">Seleccione…</option>
             {types.filter((t) => t.active).map((t) => (
               <option key={t.code} value={t.code}>
@@ -276,7 +310,7 @@ function IssueForm({ types, onCreated }: { types: DType[]; onCreated: (id: strin
           </Select>
         </Field>
         <Field label="Bloco">
-          <Select value={block} onChange={(e) => (setBlock(e.target.value), setAptId(""))} aria-label="Bloco">
+          <Select value={block} onChange={(e) => (setBlock(e.target.value), changeApt(""))} aria-label="Bloco">
             {blockCodes.map((b) => (
               <option key={b} value={b}>
                 Bloco {b}
@@ -285,7 +319,7 @@ function IssueForm({ types, onCreated }: { types: DType[]; onCreated: (id: strin
           </Select>
         </Field>
         <Field label="Fracção" required>
-          <Select value={aptId} onChange={(e) => setAptId(e.target.value)} aria-label="Fracção">
+          <Select value={aptId} onChange={(e) => changeApt(e.target.value)} aria-label="Fracção">
             <option value="">Seleccione…</option>
             {apartments
               .filter((a) => a.block === block && a.active)
@@ -297,18 +331,32 @@ function IssueForm({ types, onCreated }: { types: DType[]; onCreated: (id: strin
               ))}
           </Select>
         </Field>
-        <Field label="Declaração em nome de" required>
-          <Select value={subject} onChange={(e) => setSubject(e.target.value as typeof subject)} aria-label="Titular">
-            <option value="morador">Morador registado</option>
-            <option value="proprietario">Proprietário</option>
-            <option value="inquilino">Inquilino</option>
+        <Field label="Titular da declaração" required className="sm:col-span-2" hint={aptId ? undefined : "Seleccione primeiro a fracção."}>
+          <Select value={holder} onChange={(e) => setHolder(e.target.value)} aria-label="Titular da declaração" disabled={!aptId || !candidates?.length}>
+            <option value="">{!aptId ? "—" : candidates === null ? "A carregar…" : candidates.length ? "Seleccione o titular…" : "Sem moradores elegíveis"}</option>
+            {(candidates ?? []).map((c) => (
+              <option key={c.ref} value={c.ref}>
+                {c.label}
+              </option>
+            ))}
           </Select>
         </Field>
-        <Field label="Finalidade" hint="Opcional">
+        {aptId && candidates && candidates.length === 0 && (
+          <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 sm:col-span-2" data-testid="no-holders">
+            Esta fracção não tem moradores {type?.requirement === "titularidade" ? "nem proprietário" : "nem titulares"} elegíveis associados{type ? " para este tipo de declaração" : ""}. Registe o morador ou o titular no cadastro antes de emitir.
+          </p>
+        )}
+        {error && <p className="text-sm text-red-700 sm:col-span-2">{error}</p>}
+        {chosen && (
+          <p className="rounded-xl bg-navy-50 p-3 text-sm text-navy-900 sm:col-span-2" data-testid="chosen-holder">
+            A declaração será emitida em nome de <strong>{chosen.name}</strong>.
+          </p>
+        )}
+        <Field label="Finalidade" hint="Opcional" className="sm:col-span-2">
           <Input value={purpose} onChange={(e) => setPurpose(e.target.value)} />
         </Field>
         <div className="sm:col-span-2">
-          <Button onClick={() => void submit()} loading={busy} disabled={busy}>
+          <Button onClick={() => void submit()} loading={busy} disabled={busy || !valid || !typeCode}>
             <FilePlus2 className="h-4 w-4" /> Criar e rever
           </Button>
         </div>
@@ -319,13 +367,23 @@ function IssueForm({ types, onCreated }: { types: DType[]; onCreated: (id: strin
 
 function DeclarationDetail({ decl, apt, requirement, onClose, onChanged }: { decl: Decl; apt: string; requirement: string; onClose: () => void; onChanged: () => void }) {
   const [ownership, setOwnership] = useState(decl.checks?.ownershipConfirmed ?? false);
-  const { data: preview } = useApi<{ checks: { label: string; ok: boolean; detail: string }[]; ok: boolean; suggested: string }>(["em_analise", "aguardando_assinatura", "solicitada"].includes(decl.status) ? `/api/declarations/${decl.id}?titularidade=${ownership ? 1 : 0}` : null);
+  const editable = ["em_analise", "aguardando_assinatura"].includes(decl.status);
+  const [holder, setHolder] = useState(decl.holderRef ?? "");
+  const holderChanged = editable && !!holder && holder !== decl.holderRef;
+  const { data: preview } = useApi<{ checks: { label: string; ok: boolean; detail: string }[]; ok: boolean; suggested: string; candidates: Candidate[]; holderRef: string | null }>(
+    ["em_analise", "aguardando_assinatura", "solicitada"].includes(decl.status) ? `/api/declarations/${decl.id}?titularidade=${ownership ? 1 : 0}${holderChanged ? `&titular=${encodeURIComponent(holder)}` : ""}` : null,
+  );
   const [content, setContent] = useState<string | null>(null);
   const [reason, setReason] = useState("");
-  const [confirmSign, setConfirmSign] = useState(false);
+  const [emitMode, setEmitMode] = useState<"com_assinatura" | "sem_assinatura" | null>(null);
   const [busy, setBusy] = useState(false);
-  const text = content ?? decl.content ?? preview?.suggested ?? "";
+  // com mudança de titular o texto passa a ser o sugerido para o novo titular
+  const text = content ?? (holderChanged ? preview?.suggested : (decl.content ?? preview?.suggested)) ?? "";
   const checks = useMemo(() => preview?.checks ?? decl.checks?.items ?? [], [preview, decl]);
+  const candidates = preview?.candidates ?? [];
+  const chosen = candidates.find((c) => c.ref === holder);
+  const holderName = holderChanged ? (chosen?.name ?? "—") : decl.subjectName;
+  const holderInvalid = editable && candidates.length > 0 && !chosen;
 
   const op = async (body: Record<string, unknown>, ok: string) => {
     setBusy(true);
@@ -351,6 +409,33 @@ function DeclarationDetail({ decl, apt, requirement, onClose, onChanged }: { dec
               {decl.channel === "portal" ? "Pedido pelo portal" : "Pedido presencial"} · {decl.requestedByName} · {formatDateTime(decl.requestedAt)}
             </span>
           </div>
+          {editable && (
+            <div className="space-y-2">
+              <Field label="Titular da declaração" required hint={decl.channel === "portal" ? `Pedido por ${decl.requestedByName}. O requerente mantém o acesso ao documento.` : undefined}>
+                <Select value={holder} onChange={(e) => (setHolder(e.target.value), setContent(null))} aria-label="Titular da declaração" disabled={!candidates.length}>
+                  {!chosen && <option value="">{preview ? (candidates.length ? "Seleccione o titular…" : "Sem moradores elegíveis") : "A carregar…"}</option>}
+                  {candidates.map((c) => (
+                    <option key={c.ref} value={c.ref}>
+                      {c.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              {preview && candidates.length === 0 && (
+                <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900" data-testid="no-holders">
+                  A fracção não tem moradores elegíveis associados. Registe o morador ou o titular no cadastro antes de emitir.
+                </p>
+              )}
+              {holderInvalid && preview && candidates.length > 0 && (
+                <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">O titular registado no pedido deixou de estar associado à fracção. Seleccione o titular.</p>
+              )}
+              {holderChanged && chosen && (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="holder-changed">
+                  Titular alterado: a declaração será emitida em nome de <strong>{chosen.name}</strong> (em vez de {decl.subjectName}). Guarde a revisão para confirmar.
+                </p>
+              )}
+            </div>
+          )}
           {checks.length > 0 && (
             <div className="rounded-xl border border-graphite-100 p-3 text-sm" data-testid="declaration-checks">
               <p className="mb-2 text-xs font-semibold tracking-wider text-graphite-500 uppercase">Verificação com dados do sistema</p>
@@ -375,9 +460,12 @@ function DeclarationDetail({ decl, apt, requirement, onClose, onChanged }: { dec
           ) : (
             decl.content && <p className="rounded-xl bg-graphite-50 p-3 text-sm whitespace-pre-line">{decl.content}</p>
           )}
-          {decl.status === "emitida" && (
-            <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">
-              Assinada por {decl.signerName} ({decl.signerTitle}) em {decl.signedAt ? formatDateTime(decl.signedAt) : ""} · código de verificação <strong>{decl.verificationCode}</strong>
+          {(decl.status === "emitida" || decl.status === "anulada") && decl.verificationCode && (
+            <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900" data-testid="emission-info">
+              {decl.signatureMode === "sem_assinatura"
+                ? `Emitida sem assinatura por ${decl.issuedByName ?? "—"} — Administração`
+                : `Assinada por ${decl.signerName} — Administração`}{" "}
+              em {decl.issuedAt ? formatDateTime(decl.issuedAt) : ""} · titular <strong>{decl.subjectName}</strong> · código de verificação <strong>{decl.verificationCode}</strong>
             </p>
           )}
           {decl.revokeReason && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Anulada: {decl.revokeReason}</p>}
@@ -389,21 +477,38 @@ function DeclarationDetail({ decl, apt, requirement, onClose, onChanged }: { dec
               </Button>
             )}
             {["em_analise", "aguardando_assinatura"].includes(decl.status) && (
-              <Button variant={decl.status === "aguardando_assinatura" ? "outline" : "primary"} onClick={() => void op({ op: "prepare", content: text, ownershipConfirmed: ownership }, "Declaração revista — a aguardar assinatura.")} loading={busy}>
-                {decl.status === "aguardando_assinatura" ? "Guardar revisão" : "Preparar e enviar para assinatura"}
+              <Button variant={decl.status === "aguardando_assinatura" ? "outline" : "primary"} onClick={() => void op({ op: "prepare", content: text, ownershipConfirmed: ownership, holder: holder || undefined }, "Declaração revista — pronta para emitir.")} loading={busy} disabled={busy || holderInvalid}>
+                {decl.status === "aguardando_assinatura" ? "Guardar revisão" : "Preparar para emissão"}
               </Button>
             )}
             {decl.status === "aguardando_assinatura" && (
-              <Button onClick={() => setConfirmSign(true)} className="bg-emerald-700 hover:bg-emerald-800">
-                <PenLine className="h-4 w-4" /> Assinar e emitir
-              </Button>
+              <>
+                <Button onClick={() => setEmitMode("com_assinatura")} className="bg-emerald-700 hover:bg-emerald-800" disabled={busy || holderChanged || holderInvalid}>
+                  <PenLine className="h-4 w-4" /> Emitir com assinatura
+                </Button>
+                <Button variant="outline" onClick={() => setEmitMode("sem_assinatura")} disabled={busy || holderChanged || holderInvalid}>
+                  <FileSignature className="h-4 w-4" /> Emitir sem assinatura
+                </Button>
+              </>
             )}
             {decl.pdfFileId && (
-              <a href={`/api/files/${decl.pdfFileId}`} target="_blank" rel="noreferrer" className={buttonClass("outline")}>
-                <Download className="h-4 w-4" /> PDF
+              <a href={pdfHref(decl)} target="_blank" rel="noreferrer" className={buttonClass("outline")} data-testid="declaration-pdf">
+                <Download className="h-4 w-4" /> Descarregar PDF
               </a>
             )}
           </div>
+          {editable && (
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-graphite-500">
+              Pré-visualizar PDF (sem validade):
+              <a className="underline" href={`/api/declarations/${decl.id}/pdf?previa=com_assinatura`} target="_blank" rel="noreferrer">
+                com assinatura
+              </a>
+              <a className="underline" href={`/api/declarations/${decl.id}/pdf?previa=sem_assinatura`} target="_blank" rel="noreferrer">
+                sem assinatura
+              </a>
+              {holderChanged && <span className="text-amber-700">(guarde a revisão para pré-visualizar o novo titular)</span>}
+            </p>
+          )}
           {!["emitida", "rejeitada", "cancelada", "anulada"].includes(decl.status) && (
             <div className="flex flex-col gap-2 border-t border-graphite-100 pt-3 sm:flex-row sm:items-end">
               <Field label="Motivo (rejeição)" className="flex-1">
@@ -442,23 +547,44 @@ function DeclarationDetail({ decl, apt, requirement, onClose, onChanged }: { dec
         </div>
       </div>
       <Modal
-        open={confirmSign}
-        onClose={() => setConfirmSign(false)}
+        open={!!emitMode}
+        onClose={() => setEmitMode(null)}
         size="sm"
-        title="Assinar e emitir?"
-        description="A sua imagem de assinatura será aplicada a este documento, o PDF é gerado com código QR de verificação e fica disponível para o morador. A operação fica registada (utilizador, data, hora e documento)."
+        title={emitMode === "sem_assinatura" ? "Emitir sem assinatura?" : "Emitir com assinatura?"}
+        description={
+          emitMode === "sem_assinatura"
+            ? "O PDF é gerado com o bloco «A Administração» e a linha em branco, para imprimir e assinar à mão. Fica com número, data de emissão e código QR de verificação, e disponível para o requerente."
+            : "A sua imagem de assinatura é aplicada a este documento; o PDF é gerado com código QR de verificação e fica disponível para o requerente. A operação fica registada (utilizador, data, hora e documento)."
+        }
         footer={
           <>
-            <Button variant="outline" onClick={() => setConfirmSign(false)}>
+            <Button variant="outline" onClick={() => setEmitMode(null)}>
               Cancelar
             </Button>
-            <Button className="bg-emerald-700 hover:bg-emerald-800" loading={busy} onClick={() => (setConfirmSign(false), void op({ op: "sign", confirm: true }, "Declaração assinada e emitida."))}>
-              Confirmo e assino
+            <Button
+              className={emitMode === "com_assinatura" ? "bg-emerald-700 hover:bg-emerald-800" : undefined}
+              loading={busy}
+              onClick={() => {
+                const m = emitMode;
+                setEmitMode(null);
+                void op(m === "sem_assinatura" ? { op: "issue_unsigned", confirm: true } : { op: "sign", confirm: true }, m === "sem_assinatura" ? "Declaração emitida sem assinatura." : "Declaração assinada e emitida.");
+              }}
+            >
+              {emitMode === "sem_assinatura" ? "Confirmo e emito" : "Confirmo e assino"}
             </Button>
           </>
         }
       >
-        <p className="text-sm text-graphite-600">Documento {decl.number}.</p>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm" data-testid="emit-confirm">
+          <dt className="text-graphite-500">Documento</dt>
+          <dd className="font-semibold">{decl.number}</dd>
+          <dt className="text-graphite-500">Titular</dt>
+          <dd className="font-semibold text-navy-900">{holderName}</dd>
+          <dt className="text-graphite-500">Fracção</dt>
+          <dd>{apt}</dd>
+          <dt className="text-graphite-500">Modo</dt>
+          <dd>{emitMode === "sem_assinatura" ? "Sem assinatura (assinar à mão)" : "Com assinatura (imagem)"}</dd>
+        </dl>
       </Modal>
     </Modal>
   );

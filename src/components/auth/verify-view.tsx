@@ -11,15 +11,22 @@ interface R {
   type?: string;
   status?: string;
   signedAt?: string | null;
+  issuedAt?: string | null;
+  signed?: boolean;
+  signatureMode?: "com_assinatura" | "sem_assinatura";
   signer?: string | null;
-  signerTitle?: string | null;
+  issuer?: string | null;
   fraction?: string | null;
   holder?: string;
   revokedAt?: string | null;
   sha256?: string | null;
 }
 
-/** Verificação pública da autenticidade de uma declaração (código QR) — sem expor dados pessoais completos. */
+/**
+ * Verificação pública da autenticidade de uma declaração (código QR). Os dados vêm do servidor pelo código de
+ * verificação (o QR não contém dados pessoais): titular (nome completo guardado na emissão), fracção, data e
+ * estado da assinatura (assinado por / emitido sem assinatura).
+ */
 export function VerifyView() {
   const code = (useSearchParams().get("codigo") ?? "").toUpperCase();
   const [r, setR] = useState<R | null>(null);
@@ -57,14 +64,28 @@ export function VerifyView() {
         <dt className="text-graphite-500">Fracção</dt>
         <dd>{r.fraction}</dd>
         <dt className="text-graphite-500">Titular</dt>
-        <dd>{r.holder}</dd>
+        <dd data-testid="verify-holder">{r.holder}</dd>
         <dt className="text-graphite-500">Emitido em</dt>
-        <dd>{r.signedAt}</dd>
-        <dt className="text-graphite-500">Assinado por</dt>
-        <dd>
-          {r.signer} — {r.signerTitle}
-        </dd>
+        <dd>{r.issuedAt ?? r.signedAt}</dd>
+        {r.signed === false ? (
+          <>
+            <dt className="text-graphite-500">Emitido por</dt>
+            <dd data-testid="verify-issuer">{r.issuer ? `${r.issuer} — Administração` : "Administração"}</dd>
+            <dt className="text-graphite-500">Assinatura</dt>
+            <dd data-testid="verify-signature">Emitido sem assinatura</dd>
+          </>
+        ) : (
+          <>
+            <dt className="text-graphite-500">Assinado por</dt>
+            <dd data-testid="verify-signer">{r.signer ? `${r.signer} — Administração` : "Administração"}</dd>
+          </>
+        )}
       </dl>
+      {ok && r.signed === false && (
+        <p className="mt-4 rounded-xl bg-graphite-50 p-3 text-xs text-graphite-600" data-testid="verify-unsigned-note">
+          A cópia electrónica foi emitida sem assinatura, para ser assinada à mão depois de impressa. Uma assinatura manuscrita na cópia em papel não é registada no portal.
+        </p>
+      )}
       {r.sha256 && <p className="mt-4 text-[10px] break-all text-graphite-400">SHA-256 do PDF: {r.sha256}</p>}
     </AuthCard>
   );

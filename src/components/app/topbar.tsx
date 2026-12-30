@@ -56,12 +56,14 @@ function GlobalSearch({ session }: { session: Session }) {
   const ref = useClickOutside(() => setOpen(false));
   const apartments = useDemoStore((s) => s.apartments);
   const residents = useDemoStore((s) => s.residents);
-  const staff = can(session.role, "residents.view");
+  const navItems = useMemo(() => navForRole(session.role).flatMap((g) => g.items), [session.role]);
+  // só sugere páginas, fracções e moradores presentes no menu do perfil (ex.: o Gestor Financeiro não tem Fracções nem Moradores)
+  const inMenu = (href: string) => navItems.some((i) => i.href === href);
+  const staff = can(session.role, "residents.view") && ["/painel/apartamentos", "/painel/fraccoes", "/painel/moradores"].some(inMenu);
 
   const results = useMemo(() => {
     if (!q.trim()) return [];
-    const pages = navForRole(session.role)
-      .flatMap((g) => g.items)
+    const pages = navItems
       .filter((i) => includesText([i.label], q))
       .map((i) => ({ key: i.href, label: i.label, sub: "Página", href: i.href, icon: i.icon }));
     const apts = staff
@@ -77,7 +79,7 @@ function GlobalSearch({ session }: { session: Session }) {
           .map((r) => ({ key: r.id, label: r.name, sub: "Morador", href: `/painel/moradores?q=${encodeURIComponent(r.name)}`, icon: Users }))
       : [];
     return [...pages, ...apts, ...res].slice(0, 9);
-  }, [q, session.role, staff, apartments, residents]);
+  }, [q, navItems, staff, apartments, residents]);
 
   return (
     <div ref={ref} className="relative w-full max-w-md">

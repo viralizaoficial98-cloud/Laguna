@@ -136,10 +136,11 @@ const MATRIX: Record<Permission, Role[]> = {
   // completar a lista aprovada de famílias e subfamílias
   "expenses.classes": ["administrador", "gestor", "financeiro"],
   // Gestão de Pessoal: fichas dos trabalhadores (sem valores salariais)
-  "staff.view": ["administrador", "gestor", "assistente"],
+  // Gestor Financeiro: consulta de trabalhadores e folhas (sem criar, alterar nem validar)
+  "staff.view": ["administrador", "gestor", "assistente", "financeiro"],
   "staff.manage": ["administrador", "gestor", "assistente"],
   // folhas salariais (detalhe salarial individual) — perfis aprovados; o Gestor Financeiro só vê o total pago em Despesas
-  "payroll.view": ["administrador", "gestor", "assistente"],
+  "payroll.view": ["administrador", "gestor", "assistente", "financeiro"],
   "payroll.manage": ["administrador", "gestor", "assistente"],
   "payroll.validate": ["administrador", "gestor"],
   "notices.publish": ["administrador", "gestor"],

@@ -25,7 +25,8 @@
     "test:fase2-unit": "tsx --tsconfig tsconfig.json tests/fase2.unit.test.ts",
     "test:fase2": "tsx --tsconfig tsconfig.json tests/fase2.test.ts",
     "test:acessos": "tsx --tsconfig tsconfig.json tests/access-requests.test.ts",
-    "test:configuracao": "tsx --tsconfig tsconfig.json tests/configuracao.test.ts"
+    "test:configuracao": "tsx --tsconfig tsconfig.json tests/configuracao.test.ts",
+    "test:declaracoes": "tsx --tsconfig tsconfig.json tests/declaracoes.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

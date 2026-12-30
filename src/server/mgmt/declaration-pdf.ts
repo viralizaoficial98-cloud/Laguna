@@ -20,10 +20,19 @@ export interface DeclarationPdfInput {
   fields: [string, string][];
   body: string;
   issuedAt: Date;
-  signer: { name: string; title: string; png: Buffer | null };
+  /** "com_assinatura": imagem e nome do signatário; "sem_assinatura": linha em branco para assinar à mão. */
+  mode: "com_assinatura" | "sem_assinatura";
+  signer: { name: string; png: Buffer | null } | null;
   verifyUrl: string;
   verificationCode: string;
+  /** Pré-visualização: marca de água, sem QR nem código válidos. */
+  preview?: boolean;
 }
+
+/** Rótulo do bloco de assinatura (igual nos dois modos). */
+export const SIGNATURE_LABEL = "A Administração";
+/** Contacto do rodapé das declarações. */
+export const DECLARATION_PHONE = siteConfig.contacts.adminPhone ?? siteConfig.contacts.phone;
 
 async function logo() {
   const p = path.join(/* turbopackIgnore: true */ process.cwd(), "public", siteConfig.logo.color.replace(/^\//, ""));
@@ -83,41 +92,80 @@ export async function buildDeclarationPdf(d: DeclarationPdfInput): Promise<Buffe
     }
     y += 3;
   }
+  // bloco de assinatura (≈ 40 mm) acima da zona do QR (H − 54): nunca se sobrepõem
+  const BLOCK = 40;
   y = Math.max(y + 4, 170);
-  if (y > H - 80) {
+  if (y + BLOCK > H - 56) {
     doc.addPage();
     y = 30;
   }
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(11);
+  doc.setTextColor(25, 25, 25);
   doc.text(`Luanda, aos ${formatLongDatePT(d.issuedAt.toISOString().slice(0, 10))}.`, M, y);
   const cx = W - M - 40;
-  doc.text(d.signer.title, cx, y + 12, { align: "center" });
-  if (d.signer.png) {
+  // espaço para a imagem da assinatura ou para assinar à mão depois de impresso (≈ 24 mm)
+  const lineY = y + 30;
+  if (d.mode === "com_assinatura" && d.signer?.png) {
     const dims = { w: d.signer.png.readUInt32BE(16), h: d.signer.png.readUInt32BE(20) };
     const w = 50;
-    const h = Math.min(24, (w * dims.h) / dims.w);
-    doc.addImage(`data:image/png;base64,${d.signer.png.toString("base64")}`, "PNG", cx - w / 2, y + 15, w, h);
+    const h = Math.min(22, (w * dims.h) / dims.w);
+    doc.addImage(`data:image/png;base64,${d.signer.png.toString("base64")}`, "PNG", cx - w / 2, lineY - 1 - h, w, h);
+  } else if (d.preview && d.mode === "com_assinatura") {
+    doc.setFontSize(8);
+    doc.setTextColor(170, 170, 170);
+    doc.text("(a imagem da assinatura é aplicada na emissão)", cx, lineY - 10, { align: "center" });
   }
-  doc.setDrawColor(150, 150, 150);
-  doc.line(cx - 32, y + 41, cx + 32, y + 41);
+  doc.setDrawColor(120, 120, 120);
+  doc.setLineWidth(0.3);
+  doc.line(cx - 34, lineY, cx + 34, lineY);
   doc.setFont("helvetica", "bold");
+  doc.setFontSize(10.5);
   doc.setTextColor(...NAVY);
-  doc.text(d.signer.name, cx, y + 47, { align: "center" });
+  doc.text(SIGNATURE_LABEL, cx, lineY + 5.5, { align: "center" });
+  if (d.mode === "com_assinatura" && d.signer) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9.5);
+    doc.setTextColor(60, 60, 60);
+    doc.text(d.signer.name, cx, lineY + 10.5, { align: "center" });
+  }
 
-  const qr = await QRCode.toDataURL(d.verifyUrl, { margin: 1, width: 240, errorCorrectionLevel: "M" });
-  doc.addImage(qr, "PNG", M, H - 52, 28, 28);
+  if (d.preview) {
+    doc.setDrawColor(190, 190, 190);
+    doc.setLineDashPattern([1.5, 1.5], 0);
+    doc.rect(M, H - 52, 28, 28);
+    doc.setLineDashPattern([], 0);
+    doc.setFontSize(7);
+    doc.setTextColor(150, 150, 150);
+    doc.text(["QR gerado", "na emissão"], M + 14, H - 39, { align: "center" });
+  } else {
+    const qr = await QRCode.toDataURL(d.verifyUrl, { margin: 1, width: 240, errorCorrectionLevel: "M" });
+    doc.addImage(qr, "PNG", M, H - 52, 28, 28);
+  }
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   doc.setTextColor(80, 80, 80);
-  doc.text(["Verificação da autenticidade:", d.verifyUrl.replace(/\?.*$/, ""), `Código: ${d.verificationCode}`], M + 32, H - 44);
-  doc.setFontSize(7);
-  doc.setTextColor(140, 140, 140);
-  doc.text("Assinatura por imagem inserida pelo responsável autenticado no portal (não constitui assinatura digital qualificada).", M + 32, H - 30);
+  doc.text(["Verificação da autenticidade:", d.verifyUrl.replace(/\?.*$/, ""), `Código: ${d.preview ? "atribuído na emissão" : d.verificationCode}`], M + 32, H - 44);
+  if (d.mode === "com_assinatura") {
+    doc.setFontSize(7);
+    doc.setTextColor(140, 140, 140);
+    doc.text("Assinatura por imagem inserida pelo responsável autenticado no portal (não constitui assinatura digital qualificada).", M + 32, H - 30);
+  }
+  if (d.preview) {
+    for (let p = 1; p <= doc.getNumberOfPages(); p++) {
+      doc.setPage(p);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      doc.setTextColor(200, 60, 60);
+      doc.text("PRÉ-VISUALIZAÇÃO — SEM VALIDADE (o documento só é válido depois de emitido)", W / 2, 40, { align: "center" });
+    }
+  }
   const pages = doc.getNumberOfPages();
   for (let p = 1; p <= pages; p++) {
     doc.setPage(p);
     doc.setFontSize(7.5);
     doc.setTextColor(32, 92, 170);
-    doc.text(`${siteConfig.letterheadName}, ${siteConfig.location.street}, TALATONA – LUANDA – ANGOLA${siteConfig.contacts.phone ? ` | M. ${siteConfig.contacts.phone}` : ""}`, M, H - 10);
+    doc.text(`${siteConfig.letterheadName}, ${siteConfig.location.street}, TALATONA – LUANDA – ANGOLA${DECLARATION_PHONE ? ` | M. ${DECLARATION_PHONE}` : ""}`, M, H - 10);
     doc.setTextColor(150, 150, 150);
     doc.text(`${d.number} · Página ${p}/${pages}`, W - M, H - 5, { align: "right" });
   }

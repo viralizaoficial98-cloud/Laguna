@@ -161,7 +161,10 @@ async function main() {
   // ————— 7. acessos —————
   console.log("\n7 Acessos por perfil (pedidos directos à API e exportações)");
   const sid = sheets[teams[0].id];
-  for (const [label, c] of [["Gestor Financeiro", fin], ["morador", mor], ["Portaria", por]] as const) {
+  // Gestor Financeiro: consulta de pessoal (menu «Gestão de Pessoal»), sem criar, alterar ou validar
+  ok("Gestor Financeiro: consulta folhas, exportação e fichas", (await fin.req("/api/payroll")).status === 200 && (await fin.req(`/api/payroll/${sid}`)).status === 200 && (await fin.req(`/api/payroll/${sid}/export`)).status === 200 && (await fin.req("/api/staff/workers")).status === 200);
+  ok("Gestor Financeiro: não cria folhas nem trabalhadores", (await fin.req("/api/payroll", { method: "POST", json: { year, month: 9, teamId: teams[0].id } })).status === 403 && (await fin.req("/api/staff/workers", { method: "POST", json: { name: "Fictício" } })).status === 403);
+  for (const [label, c] of [["morador", mor], ["Portaria", por]] as const) {
     ok(`${label}: sem folhas salariais`, (await c.req("/api/payroll")).status === 403 && (await c.req(`/api/payroll/${sid}`)).status === 403);
     ok(`${label}: sem exportação da folha`, (await c.req(`/api/payroll/${sid}/export`)).status === 403);
     ok(`${label}: sem fichas de trabalhadores`, (await c.req("/api/staff/workers")).status === 403);

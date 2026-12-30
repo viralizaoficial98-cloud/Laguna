@@ -5,10 +5,10 @@ import { handle, json, readJson } from "@/server/http";
 
 /** Pré-visualização dos dados verificados e do texto sugerido. */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  return handle(async () => json(await previewDeclaration((await requireSession(req)).session, (await ctx.params).id, req.nextUrl.searchParams.get("titularidade") === "1")));
+  return handle(async () => json(await previewDeclaration((await requireSession(req)).session, (await ctx.params).id, req.nextUrl.searchParams.get("titularidade") === "1", req.nextUrl.searchParams.get("titular") || undefined)));
 }
 
-/** Operações: review · prepare · sign (confirm) · reject · cancel · revoke. */
+/** Operações: review · prepare (holder) · sign (confirm) · issue_unsigned (confirm) · reject · cancel · revoke. */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     assertSameOrigin(req);

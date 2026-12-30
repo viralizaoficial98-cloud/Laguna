@@ -880,6 +880,8 @@ model Declaration {
   channel           String    @db.VarChar(12)
   requestedByUserId String?   @db.VarChar(64)
   requestedByName   String    @db.VarChar(160)
+  /// morador que fez o pedido pelo portal (mantém o direito de descarregar mesmo que o titular seja outro)
+  requesterResidentId String? @db.VarChar(64)
   requestedAt       DateTime  @db.DateTime(3)
   content           String?   @db.LongText
   checks            String?   @db.LongText
@@ -892,6 +894,11 @@ model Declaration {
   signatureId       String?   @db.VarChar(64)
   /// imagem | (futuro) prestador de assinatura electrónica qualificada
   signatureProvider String?   @db.VarChar(40)
+  /// com_assinatura | sem_assinatura (para assinar à mão depois de impresso)
+  signatureMode     String?   @db.VarChar(20)
+  issuedAt          DateTime? @db.DateTime(3)
+  issuedByUserId    String?   @db.VarChar(64)
+  issuedByName      String?   @db.VarChar(160)
   pdfFileId         String?   @db.VarChar(64)
   pdfSha256         String?   @db.Char(64)
   verificationCode  String?   @unique @db.VarChar(32)
@@ -903,6 +910,7 @@ model Declaration {
 
   @@index([apartmentId])
   @@index([residentId])
+  @@index([requesterResidentId])
   @@index([status])
   @@map("declarations")
 }
