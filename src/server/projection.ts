@@ -3,9 +3,11 @@
  * pode consultar (matriz de permissões). Dados de outros moradores são omitidos ou anonimizados.
  */
 import type { DemoData } from "@/domain/engine";
-import { randomBytes } from "node:crypto";
-import type { MoveOut, Payment, Quota, Reservation, Session } from "@/types";
+import { accountFor, type MoveOutAccountView } from "@/domain/engine";
+import { financeAggregates } from "@/domain/finance-summary";
+import type { MoveOut, Reservation, Session } from "@/types";
 import { can } from "@/config/permissions";
+import { formatQuarter, todayISO } from "@/lib/utils";
 
 const none = <T,>(): T[] => [];
 
@@ -35,45 +37,22 @@ function publicMoveOut(m: MoveOut): MoveOut {
 const PAYMENT_MODULES = ["/painel/quotas", "/painel/pagamentos", "/painel/pagamento-presencial", "/painel/comprovativos", "/painel/conta-corrente"];
 
 /**
- * Perfis com indicadores financeiros mas sem os módulos de quotas e pagamentos (Gestor Financeiro): recebem
- * apenas os valores necessários aos agregados do Dashboard, Receitas, Orçamento e Relatórios — sem fracção
- * (identificador aleatório por pedido), referência, comprovativo, morador, recibo, notas nem quem validou.
+ * Perfis com indicadores financeiros mas sem os módulos de quotas e pagamentos (Gestor Financeiro): nenhuma linha
+ * individual de quotas, pagamentos, comprovativos ou encargos. Recebem apenas os totais agrupados calculados aqui
+ * (`financeSummary`, para o Dashboard, Receitas e Relatórios) e, na desocupação, a conta corrente de cada processo
+ * (`moveOutAccounts`, consulta financeira do processo).
  */
-function aggregateOnly(d: DemoData): Pick<DemoData, "quotas" | "payments"> {
-  const tokens = new Map<string, string>();
-  const tok = (prefix: string, id: string) => {
-    const k = `${prefix}:${id}`;
-    if (!tokens.has(k)) tokens.set(k, `${prefix}_${randomBytes(6).toString("hex")}`);
-    return tokens.get(k)!;
-  };
-  const blockOf = new Map(d.apartments.map((a) => [a.id, a.block]));
-  const quotas: Quota[] = d.quotas.map((q) => ({
-    id: tok("q", q.id),
-    apartmentId: tok("f", q.apartmentId),
-    block: blockOf.get(q.apartmentId) ?? "",
-    period: q.period,
-    year: q.year,
-    quarter: q.quarter,
-    description: "",
-    amount: q.amount,
-    dueDate: q.dueDate,
-    status: q.status,
-    typology: q.typology,
-    paidAmount: q.paidAmount,
-  }));
-  const payments: Payment[] = d.payments.map((p) => ({
-    id: tok("p", p.id),
-    quotaId: tok("q", p.quotaId),
-    apartmentId: tok("f", p.apartmentId),
-    amount: p.amount,
-    validatedAmount: p.validatedAmount,
-    method: p.method,
-    reference: "",
-    paidAt: p.paidAt,
-    submittedAt: p.submittedAt,
-    status: p.status,
-  }));
-  return { quotas, payments };
+function aggregatedFinance(d: DemoData): Pick<DemoData, "quotas" | "payments" | "charges" | "financeSummary" | "moveOutAccounts"> {
+  const blockCodes = Array.from(new Set([...d.blocks.map((b) => b.code), ...d.apartments.map((a) => a.block)]));
+  const moveOutAccounts: Record<string, MoveOutAccountView> = {};
+  for (const m of d.moveOuts) {
+    const acc = accountFor(d, m);
+    // linhas do extracto sem identificadores internos, referências de pagamento nem números de recibo
+    // (dados dos módulos Pagamentos/Comprovativos); mantêm data, origem, trimestre, valores e estado
+    const label = (l: (typeof acc.lines)[number]) => (l.origin !== "Pagamento" ? l.description : l.description.startsWith("Liquidação:") ? l.description : l.description.startsWith("Pagamento da reserva") ? "Pagamento da reserva" : l.period ? `Pagamento ${formatQuarter(l.period)}` : "Pagamento");
+    moveOutAccounts[m.id] = { ...acc, lines: acc.lines.map((l, i) => ({ ...l, id: `${m.id}_l${i}`, description: label(l) })), chargeList: d.charges.filter((c) => c.moveOutId === m.id || c.apartmentId === m.apartmentId) };
+  }
+  return { quotas: [], payments: [], charges: [], financeSummary: financeAggregates(d, todayISO(), blockCodes), moveOutAccounts };
 }
 
 export function projectFor(sess: Session, d: DemoData): DemoData {
@@ -139,7 +118,7 @@ export function projectFor(sess: Session, d: DemoData): DemoData {
     const restricted = !can(sess.role, "payments.review") && !can(sess.role, "quotas.manage") && !can(sess.role, "accounts.view");
     return {
       ...base,
-      ...(restricted ? { ...aggregateOnly(d), notifications: base.notifications.filter((n) => !PAYMENT_MODULES.some((m) => n.href === m || n.href?.startsWith(m + "?") || n.href?.startsWith(m + "/"))) } : {}),
+      ...(restricted ? { ...aggregatedFinance(d), notifications: base.notifications.filter((n) => !PAYMENT_MODULES.some((m) => n.href === m || n.href?.startsWith(m + "?") || n.href?.startsWith(m + "/"))) } : {}),
       expenses: can(sess.role, "expenses.view") ? d.expenses : none(),
       expenseClasses: can(sess.role, "expenses.view") ? d.expenseClasses : none(),
       visits: can(sess.role, "visits.view_all") ? d.visits : none(),

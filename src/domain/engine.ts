@@ -9,6 +9,7 @@
  * As acções são síncronas e não dependem de React. A sessão, o gerador de identificadores e o
  * relógio são injectados por `runWithContext`.
  */
+import type { FinanceAggregates } from "./finance-summary";
 import type {
   Block,
   Session,
@@ -97,7 +98,14 @@ export interface DemoData {
   occupancies: Occupancy[];
   moveOuts: MoveOut[];
   audit: AuditEntry[];
+  /** Só na projecção para perfis sem os módulos Quotas/Pagamentos: totais agrupados calculados no servidor. */
+  financeSummary?: FinanceAggregates | null;
+  /** Só na projecção para esses perfis: conta corrente dos processos de desocupação, calculada no servidor. */
+  moveOutAccounts?: Record<string, MoveOutAccountView> | null;
 }
+
+/** Conta corrente de um processo de desocupação (consulta financeira), com os encargos do processo. */
+export type MoveOutAccountView = ReturnType<typeof computeAccount> & { chargeList: Charge[] };
 
 export const RESERVATION_CONFLICT_MSG = "Este salão já se encontra reservado para a data seleccionada. Por favor, escolha outra data disponível.";
 /** Estados que ocupam a data de um salão (exclusividade por salão + data). */

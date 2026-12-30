@@ -77,12 +77,20 @@ export const useDemoStore = create<Store>()((set, get) => {
     }
   }
 
+  const SERVER_ONLY_WHEN_AGGREGATED = new Set(["runFinancialCheck", "authorizeMoveOut"]);
   const wrapped = Object.fromEntries(
     Object.entries(raw).map(([name, fn]) => [
       name,
       (...args: unknown[]) => {
         if (NOT_SYNCED.has(name as keyof DemoActions)) throw new Error("Operação indisponível: os dados estão guardados na base de dados.");
         const seed = newSeed();
+        // estado agregado (perfil sem quotas/pagamentos individuais): as verificações que dependem desses registos
+        // correm só no servidor, para não mostrar um resultado provisório calculado sem eles
+        if (get().financeSummary && SERVER_ONLY_WHEN_AGGREGATED.has(name)) {
+          set({ pending: get().pending + 1 });
+          chain = chain.then(() => send(name, args, seed));
+          return undefined;
+        }
         // execução optimista (mesmas regras e permissões); um erro aqui não chega ao servidor
         const result = runWithContext({ seed }, () => (fn as (...a: unknown[]) => unknown)(...args));
         set({ pending: get().pending + 1 });

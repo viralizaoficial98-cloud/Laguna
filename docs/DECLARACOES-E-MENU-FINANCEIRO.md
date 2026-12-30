@@ -73,14 +73,35 @@ pagamentos, comprovativos e recibos).
 | `/api/receipts/:id` (consulta, emissão, imagem da assinatura), `/api/signatures/available?use=receipts` | 403 antes de ler o pagamento |
 | `/api/reminders` (lista e envio), `/api/quotas/emission` | 403 |
 | `/api/files/:id` de comprovativos de pagamento | 403 (o autor e quem valida continuam a abrir) |
-| `/api/state` (partilhado com o Dashboard, Receitas e Relatórios) | quotas e pagamentos só com valores agregáveis: identificadores aleatórios por pedido, sem fracção, referência, comprovativo, morador, recibo, notas nem validador; o bloco e a tipologia mantêm os filtros do Dashboard; sem notificações destes módulos |
+| `/api/state` (partilhado com o Dashboard, Receitas e Relatórios) | `quotas`, `payments` e `charges` vazios; só totais agrupados calculados no servidor (`financeSummary`, ver abaixo); sem notificações destes módulos |
 | Relatórios › Pagamentos | totais por trimestre e método (sem pagamentos individuais) |
 
 Módulos autorizados que continuam a funcionar com estes dados: Dashboard financeiro (mesmos totais), Receitas,
 Despesas, Mapas, Famílias, Fornecedores, Orçamento e execução, Relatórios financeiros e Gestão de Pessoal (consulta).
 
-Efeito colateral a ter presente: na desocupação, o Gestor Financeiro continua a fazer a verificação financeira, mas o
-**registo de pagamentos** da regularização (quotas e encargos) passa a ser feito pela Administração ou pelo Gestor.
+### Totais agregados no servidor (`financeSummary`)
+
+Para o Gestor Financeiro, `/api/state` não envia nenhuma linha individual de quotas, pagamentos, comprovativos ou
+encargos — nem com identificadores aleatórios. O servidor (`src/domain/finance-summary.ts`, chamado em
+`src/server/projection.ts`) envia apenas os agrupamentos necessários aos filtros e relatórios:
+
+| Campo | Conteúdo |
+| --- | --- |
+| `quotaGroups[]` | por trimestre, bloco, tipologia da fracção, tipologia da quota, estado, prazo (`vencida`/`no_prazo`) e liquidação: `count`, `amountCents`, `paidCents`, `remainingCents` |
+| `paymentGroups[]` | por trimestre da quota, bloco, tipologia, estado, método e ano do pagamento: `count`, `amountCents`, `validatedCents` |
+| `arrears` | n.º de fracções com quotas vencidas por âmbito `ano\|trimestre\|bloco\|tipologia` (não se obtém somando grupos) |
+| `asOf` | data (Luanda) de referência da classificação vencida/no prazo |
+
+O Dashboard, as Receitas e os Relatórios usam a mesma função de cálculo (`computeFinance`) com os registos (restantes
+perfis) ou com estes grupos (Gestor Financeiro), por isso os totais coincidem. `tests/unit.test.ts` compara as duas vias
+em todas as combinações de filtros e `npm run test:financeiro` confere a resposta real de `/api/state` com a base.
+
+### Desocupação
+
+O Gestor Financeiro mantém a consulta financeira de cada processo: o servidor envia `moveOutAccounts` (conta corrente
+calculada sobre os registos, sem referências de pagamento nem números de recibo, e os encargos da fracção em processo).
+A verificação financeira corre só no servidor, sobre os registos completos. O **registo de pagamentos** da
+regularização (liquidar encargos, registar quotas) fica reservado ao Administrador e ao Gestor Operacional.
 
 Outras áreas fora destes cinco módulos que o Gestor Financeiro continua a abrir por URL directa (sem estarem no menu):
 fracções, moradores (consulta), desocupações, reservas (validação de pagamentos de reservas), ocorrências (consulta),

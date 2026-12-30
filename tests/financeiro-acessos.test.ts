@@ -12,12 +12,16 @@ import { initialUsers } from "@/data/users";
 import { canAccess, navForRole } from "@/config/navigation";
 import { can } from "@/config/permissions";
 import { BASE, Client, activate, counts, ok, pw } from "./helpers";
+import { quotaReceiptsInYear, type FinanceAggregates } from "@/domain/finance-summary";
+import { currentQuarter, todayISO } from "@/lib/utils";
+import { loadState } from "@/server/state";
+import { accountFor } from "@/domain/engine";
 
-type Q = { id: string; apartmentId: string; block?: string; amount: number; paidAmount: number; status: string; period: string; description: string };
+const isoDate = (d: Date | string) => (typeof d === "string" ? d.slice(0, 10) : d.toISOString().slice(0, 10));
+
 type P = { id: string; quotaId: string; apartmentId: string; reference: string; residentId?: string; proof?: unknown; receiptNumber?: string; reviewedBy?: string; note?: string; amount: number; validatedAmount?: number; status: string; paidAt: string };
 const MODULES = ["/painel/quotas", "/painel/pagamentos", "/painel/pagamento-presencial", "/painel/comprovativos", "/painel/conta-corrente"];
 const key = () => Math.random().toString(36).slice(2, 14);
-const round = (n: number) => Math.round(n * 100) / 100;
 
 async function main() {
   console.log(`Servidor: ${BASE}\n`);
@@ -99,31 +103,60 @@ async function main() {
   const ownPaid = await prisma.payment.findFirst({ where: { apartmentId: morApt ?? "", status: "aprovado", receiptNumber: { not: null } } });
   if (ownPaid) ok("morador continua a abrir o seu recibo", (await mor.req(`/api/receipts/${ownPaid.id}`)).status === 200);
 
-  // ————— 4. Estado: só valores agregáveis —————
-  console.log("\n4 Estado partilhado (Dashboard, Receitas, Relatórios)");
-  const sf = await fin.state();
-  const fq = sf.quotas as unknown as Q[];
-  const fp = sf.payments as unknown as P[];
+  // ————— 4. Estado: só totais agrupados (resposta real de /api/state) —————
+  console.log("\n4 Estado partilhado (Dashboard, Receitas, Relatórios) — resposta real de /api/state");
+  const rawRes = await fetch(`${BASE}/api/state`, { headers: { cookie: fin.cookie } });
+  const rawText = await rawRes.text();
+  const sf = (JSON.parse(rawText) as { state: Record<string, unknown> }).state;
+  const fs = sf.financeSummary as FinanceAggregates;
+  ok("sem linhas individuais de quotas, pagamentos ou encargos", (sf.quotas as unknown[]).length === 0 && (sf.payments as unknown[]).length === 0 && (sf.charges as unknown[]).length === 0);
+  ok("totais agrupados presentes (quotas, pagamentos, fracções com dívida)", !!fs && fs.quotaGroups.length > 0 && fs.paymentGroups.length > 0 && typeof fs.arrears === "object");
+  const keysOf = (o: unknown): string[] => (Array.isArray(o) ? o.flatMap(keysOf) : o && typeof o === "object" ? Object.entries(o).flatMap(([k, v]) => [k, ...keysOf(v)]) : []);
+  const allowedQ = ["period", "year", "block", "aptTypology", "typology", "status", "due", "settled", "count", "amountCents", "paidCents", "remainingCents"];
+  const allowedP = ["period", "block", "aptTypology", "status", "method", "paidYear", "count", "amountCents", "validatedCents"];
+  ok("grupos só com campos de agrupamento e totais (sem identificadores)", keysOf(fs.quotaGroups).every((k) => allowedQ.includes(k)) && keysOf(fs.paymentGroups).every((k) => allowedP.includes(k)), [...new Set(keysOf(fs.quotaGroups)), ...new Set(keysOf(fs.paymentGroups))].join(","));
   const dbQuotas = await prisma.quota.findMany();
   const dbPayments = await prisma.payment.findMany();
-  const realQ = new Set(dbQuotas.map((q) => q.id));
-  const realP = new Set(dbPayments.map((p) => p.id));
-  const realApt = new Set(dbQuotas.map((q) => q.apartmentId));
-  ok("sem identificadores reais de quotas, pagamentos ou fracções", fq.every((q) => !realQ.has(q.id) && !realApt.has(q.apartmentId)) && fp.every((p) => !realP.has(p.id) && !realApt.has(p.apartmentId)));
-  ok("sem referência, comprovativo, morador, recibo, notas nem validador", fp.every((p) => !p.reference && !p.proof && !p.residentId && !p.receiptNumber && !p.note && !p.reviewedBy) && fq.every((q) => !q.description));
-  ok("valores agregados idênticos à base (emitido, cobrado, n.º)", fq.length === dbQuotas.length && round(fq.reduce((a, q) => a + q.amount, 0)) === round(dbQuotas.reduce((a, q) => a + Number(q.amount), 0)) && round(fq.reduce((a, q) => a + q.paidAmount, 0)) === round(dbQuotas.reduce((a, q) => a + Number(q.paidAmount), 0)));
-  const blk = dbQuotas.length ? (await prisma.apartment.findUniqueOrThrow({ where: { id: dbQuotas[0].apartmentId } })).block : "";
+  const dbCharges = await prisma.charge.findMany();
+  const moves = await prisma.moveOut.findMany();
+  // nenhum identificador de quota/pagamento, referência ou n.º de recibo aparece em toda a resposta (incluindo a
+  // desocupação); encargos só os dos processos de desocupação (consulta financeira do processo)
+  const moveApts = new Set(moves.map((m) => m.apartmentId));
+  const leaked = [...dbQuotas.map((q) => q.id), ...dbPayments.flatMap((p) => [p.id, p.reference, p.receiptNumber]), ...dbCharges.filter((c) => !moveApts.has(c.apartmentId)).map((c) => c.id)].filter((x): x is string => !!x && x.length > 5 && rawText.includes(x));
+  ok("nenhum identificador, referência ou recibo de origem na resposta", leaked.length === 0, leaked.slice(0, 3).join(", "));
+  const singles = fs.quotaGroups.filter((g) => g.count === 1).length;
+  ok("grupos em número inferior aos registos", fs.quotaGroups.length < dbQuotas.length / 2 && fs.paymentGroups.length < dbPayments.length, `${singles} grupos com uma quota · `+ `${fs.quotaGroups.length} grupos/${dbQuotas.length} quotas · ${fs.paymentGroups.length}/${dbPayments.length}`);
+  // conferência com os registos de origem
+  const cents = (v: unknown) => Math.round(Number(v) * 100);
+  const sumG = <T,>(xs: T[], f: (x: T) => number) => xs.reduce((a, x) => a + f(x), 0);
+  ok("quotas: n.º, emitido, cobrado e por cobrar iguais à base", sumG(fs.quotaGroups, (g) => g.count) === dbQuotas.length && sumG(fs.quotaGroups, (g) => g.amountCents) === sumG(dbQuotas, (q) => cents(q.amount)) && sumG(fs.quotaGroups, (g) => g.paidCents) === sumG(dbQuotas, (q) => cents(q.paidAmount)) && sumG(fs.quotaGroups, (g) => g.remainingCents) === sumG(dbQuotas, (q) => Math.max(0, cents(q.amount) - cents(q.paidAmount))));
+  const statuses = [...new Set(dbQuotas.map((q) => q.status))];
+  ok(`quotas por estado iguais à base (${statuses.length} estados)`, statuses.every((st) => sumG(fs.quotaGroups.filter((g) => g.status === st), (g) => g.count) === dbQuotas.filter((q) => q.status === st).length && sumG(fs.quotaGroups.filter((g) => g.status === st), (g) => g.amountCents) === sumG(dbQuotas.filter((q) => q.status === st), (q) => cents(q.amount))));
   const aptBlock = new Map((await prisma.apartment.findMany()).map((a) => [a.id, a.block]));
-  ok(`filtro por bloco mantém-se (bloco ${blk})`, round(fq.filter((q) => q.block === blk).reduce((a, q) => a + q.amount, 0)) === round(dbQuotas.filter((q) => aptBlock.get(q.apartmentId) === blk).reduce((a, q) => a + Number(q.amount), 0)));
-  const yr = new Date().getFullYear();
-  ok("Receitas: quotas recebidas no ano iguais à base", round(fp.filter((p) => p.status === "aprovado" && p.paidAt.startsWith(String(yr))).reduce((a, p) => a + (p.validatedAmount ?? p.amount), 0)) === round(dbPayments.filter((p) => p.status === "aprovado" && p.paidAt.toISOString().startsWith(String(yr))).reduce((a, p) => a + Number(p.validatedAmount ?? p.amount), 0)));
-  ok("pagamentos ligados às quotas (indicadores por estado)", fp.every((p) => fq.some((q) => q.id === p.quotaId)));
+  const blocksInDb = [...new Set(dbQuotas.map((q) => aptBlock.get(q.apartmentId)))];
+  ok(`quotas por bloco iguais à base (${blocksInDb.length} blocos)`, blocksInDb.every((b) => sumG(fs.quotaGroups.filter((g) => g.block === b), (g) => g.amountCents) === sumG(dbQuotas.filter((q) => aptBlock.get(q.apartmentId) === b), (q) => cents(q.amount))));
+  const periods = [...new Set(dbQuotas.map((q) => q.period))];
+  ok(`quotas por trimestre iguais à base (${periods.length} trimestres)`, periods.every((pp) => sumG(fs.quotaGroups.filter((g) => g.period === pp), (g) => g.paidCents) === sumG(dbQuotas.filter((q) => q.period === pp), (q) => cents(q.paidAmount))));
+  const pStatuses = [...new Set(dbPayments.map((p) => p.status))];
+  ok("pagamentos por estado e método iguais à base", pStatuses.every((st) => ["transferencia", "multicaixa", "deposito", "numerario"].every((m) => { const g = fs.paymentGroups.filter((x) => x.status === st && x.method === m); const r = dbPayments.filter((x) => x.status === st && x.method === m); return sumG(g, (x) => x.count) === r.length && sumG(g, (x) => x.amountCents) === sumG(r, (x) => cents(x.amount)); })));
+  const yr = Number(currentQuarter().slice(0, 4));
+  const yearOf = (dt: Date) => Number(dt.toISOString().slice(0, 4));
+  ok("Receitas: quotas recebidas no ano iguais à base", cents(quotaReceiptsInYear(fs.paymentGroups, yr)) === sumG(dbPayments.filter((p) => p.status === "aprovado" && yearOf(p.paidAt) === yr), (p) => cents(p.validatedAmount ?? p.amount)));
+  const today = todayISO();
+  const overdueApts = new Set(dbQuotas.filter((q) => Math.max(0, cents(q.amount) - cents(q.paidAmount)) > 0 && isoDate(q.dueDate) < today && q.status !== "em_analise").map((q) => q.apartmentId)).size;
+  ok(`fracções com dívida vencida iguais à base (${overdueApts})`, (fs.arrears["|||"] ?? 0) === overdueApts);
+  // desocupação: consulta financeira de cada processo
+  const accs = sf.moveOutAccounts as Record<string, { quotasTotal: number; paidTotal: number; confirmedDebt: number; charges: number; chargeList: { apartmentId: string }[] }>;
+  const full = await prisma.$transaction((tx) => loadState(tx));
+  ok(`desocupação: conta corrente de cada processo igual à calculada sobre os registos (${moves.length})`, moves.length > 0 && full.moveOuts.every((m) => { const a = accs?.[m.id]; const e = accountFor(full, m); return !!a && a.quotasTotal === e.quotasTotal && a.paidTotal === e.paidTotal && a.confirmedDebt === e.confirmedDebt && a.charges === e.charges; }));
+  ok("desocupação: encargos só das fracções em processo", Object.entries(accs).every(([id, a]) => a.chargeList.every((c) => c.apartmentId === moves.find((m) => m.id === id)?.apartmentId)));
   const modNotif = (sf.notifications as { href?: string }[]).filter((n) => n.href && MODULES.some((m) => n.href === m || n.href!.startsWith(m + "?") || n.href!.startsWith(m + "/")));
   ok("sem notificações dos cinco módulos", modNotif.length === 0);
   const sg = await ges.state();
-  ok("Gestor continua a receber os registos completos", (sg.quotas as unknown as Q[]).some((q) => realQ.has(q.id)) && (sg.payments as unknown as P[]).some((p) => realP.has(p.id) && realApt.has(p.apartmentId)));
+  ok("Gestor continua a receber os registos completos", (sg.quotas as unknown[]).length === dbQuotas.length && (sg.payments as unknown[]).length === dbPayments.length && !sg.financeSummary);
   const sa = await adm.state();
-  ok("Administrador continua a receber os registos completos", (sa.payments as unknown as P[]).length === dbPayments.length && (sa.payments as unknown as P[]).some((p) => !!p.reference));
+  ok("Administrador continua a receber os registos completos", (sa.payments as unknown as P[]).length === dbPayments.length && (sa.payments as unknown as P[]).some((p) => !!p.reference) && !sa.financeSummary);
+  console.log(`  resposta: ${Math.round(rawText.length / 1024)} KB · ${fs.quotaGroups.length} grupos de quotas · ${fs.paymentGroups.length} grupos de pagamentos · ${Object.keys(fs.arrears).length} âmbitos de dívida`);
 
   // ————— 5. Módulos autorizados —————
   console.log("\n5 Módulos autorizados do Gestor Financeiro");

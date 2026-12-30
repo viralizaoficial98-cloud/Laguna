@@ -12,7 +12,8 @@ import { stable } from "@/server/state";
 import { projectFor } from "@/server/projection";
 import { can } from "@/config/permissions";
 import type { Role, Session } from "@/types";
-import { todayISO } from "@/lib/utils";
+import { currentQuarter, todayISO } from "@/lib/utils";
+import { computeFinance, financeRowsOf, quotaReceiptsInYear } from "@/domain/finance-summary";
 
 let pass = 0, fail = 0;
 const ok = (name: string, cond: unknown, extra = "") => { if (cond) { pass++; console.log("  ✔", name); } else { fail++; console.log("  ✘", name, extra); } };
@@ -221,11 +222,36 @@ console.log("Base de dados: mapeamento e projecção");
   ok("projecção Portaria: sem dados financeiros", pp.payments.length === 0 && pp.quotas.length === 0 && pp.expenses.length === 0 && pp.visits.length === d.visits.length);
   const pf = projectFor(mk("financeiro"), d);
   ok("projecção Gestor Financeiro: sem visitas, com despesas", pf.visits.length === 0 && pf.expenses.length === d.expenses.length);
-  const realIds = new Set([...d.quotas.map((x) => x.id), ...d.payments.map((x) => x.id), ...d.apartments.map((x) => x.id)]);
-  ok("projecção Gestor Financeiro: quotas e pagamentos só agregáveis (sem identificadores, referências nem comprovativos)", pf.quotas.length === d.quotas.length && pf.payments.length === d.payments.length && [...pf.quotas, ...pf.payments].every((x) => !realIds.has(x.id) && !realIds.has(x.apartmentId)) && pf.payments.every((x) => !x.reference && !x.proof && !x.residentId && !x.receiptNumber));
-  ok("projecção Gestor Financeiro: totais iguais", pf.quotas.reduce((a, x) => a + x.amount, 0) === d.quotas.reduce((a, x) => a + x.amount, 0) && pf.quotas.reduce((a, x) => a + x.paidAmount, 0) === d.quotas.reduce((a, x) => a + x.paidAmount, 0));
+  ok("projecção Gestor Financeiro: sem linhas de quotas, pagamentos nem encargos", pf.quotas.length === 0 && pf.payments.length === 0 && pf.charges.length === 0 && !!pf.financeSummary);
+  const FORBIDDEN = ["id", "apartmentId", "aptId", "residentId", "quotaId", "reference", "proof", "receiptNumber", "note", "reviewedBy", "description"];
+  const keysOf = (o: unknown): string[] => (Array.isArray(o) ? o.flatMap(keysOf) : o && typeof o === "object" ? Object.entries(o).flatMap(([k, v]) => [k, ...keysOf(v)]) : []);
+  ok("agregados sem identificadores nem campos de registo", !keysOf([pf.financeSummary!.quotaGroups, pf.financeSummary!.paymentGroups]).some((k) => FORBIDDEN.includes(k)));
+  ok("agregados: menos grupos do que registos", pf.financeSummary!.quotaGroups.length < d.quotas.length && pf.financeSummary!.paymentGroups.length < d.payments.length);
+  // os indicadores calculados com os grupos coincidem com os calculados com os registos, para todos os filtros
+  const today = todayISO();
+  const nowP = currentQuarter();
+  const blockCodes = Array.from(new Set(d.apartments.map((x) => x.block))).sort();
+  const common = { apartments: d.apartments, expenses: d.expenses, opsTasks: d.opsTasks, reservations: d.reservations, blockCodes };
+  const raw = financeRowsOf({ quotas: d.quotas, payments: d.payments, apartments: d.apartments }, today);
+  const agg = financeRowsOf({ quotas: pf.quotas, payments: pf.payments, apartments: pf.apartments, financeSummary: pf.financeSummary }, today);
+  const years = [undefined, ...new Set(d.quotas.map((q) => q.year))];
+  let combos = 0;
+  let diffs = 0;
+  for (const year of years)
+    for (const quarter of [undefined, 1, 2, 3, 4])
+      for (const block of [undefined, ...blockCodes.slice(0, 3)])
+        for (const typology of [undefined, "T2", "Duplex"] as const) {
+          combos++;
+          const flt = { year, quarter, block, typology };
+          if (JSON.stringify(computeFinance({ ...raw, ...common }, flt, nowP)) !== JSON.stringify(computeFinance({ ...agg, ...common }, flt, nowP))) diffs++;
+        }
+  ok(`indicadores iguais com registos e com grupos (${combos} combinações de filtros)`, diffs === 0, `${diffs} diferentes`);
+  const yr = Number(nowP.slice(0, 4));
+  ok("Receitas: quotas recebidas no ano iguais", quotaReceiptsInYear(raw.paymentRows, yr) === quotaReceiptsInYear(agg.paymentRows, yr));
+  ok("desocupação: conta corrente de cada processo calculada no servidor", d.moveOuts.every((m) => { const strip = (a: ReturnType<typeof accountFor>) => JSON.stringify({ ...a, lines: a.lines.map((l) => ({ ...l, id: "", description: l.origin === "Pagamento" ? "" : l.description })), chargeList: undefined }); return strip(accountFor(d, m)) === strip(pf.moveOutAccounts![m.id]); }));
   const pg = projectFor(mk("gestor"), d);
   ok("projecção Gestor Operacional (centro de gestão): com despesas e pagamentos", pg.expenses.length === d.expenses.length && pg.payments.length === d.payments.length);
+  ok("projecção Gestor e Administrador: sem agregados (calculam a partir dos registos)", !pg.financeSummary && !projectFor(mk("administrador"), d).financeSummary && projectFor(mk("administrador"), d).quotas.length === d.quotas.length);
   ok("auditoria apenas para o Administrador", projectFor(mk("administrador"), { ...d, audit: [{ id: "a", at: "", by: "", role: "administrador", action: "x", entity: "y", entityId: "z" }] }).audit.length === 1 && pg.audit.length === 0);
 }
 

@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useDemoStore, aptLabel } from "@/store/demo-store";
 import { useSession } from "@/hooks/use-session";
-import { useFinance } from "@/hooks/use-finance";
+import { useFinance, useFinanceRows } from "@/hooks/use-finance";
 import { TYPOLOGIES } from "@/data/management";
 import { downloadCsv, formatKz, formatQuarter } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
@@ -38,6 +38,7 @@ export default function RelatoriosPage() {
   const occurrences = useDemoStore((s) => s.occurrences);
   const visits = useDemoStore((s) => s.visits);
   const f = useFinance();
+  const finRows = useFinanceRows();
 
   const tabs: { id: Report; label: string }[] = [
     ...(opsOnly
@@ -100,9 +101,12 @@ export default function RelatoriosPage() {
       case "pagamentos": {
         const methods = ["transferencia", "multicaixa", "deposito", "numerario"] as const;
         const labels = { transferencia: "Transferência", multicaixa: "Multicaixa", deposito: "Depósito", numerario: "Numerário" };
+        // gráficos a partir das linhas de cálculo (individuais ou, sem o módulo Pagamentos, totais agrupados no servidor)
+        const rows = finRows.paymentRows;
+        const kz = (c: number) => c / 100;
         return {
-          chart: <HBars currency data={methods.map((m) => ({ label: labels[m], value: payments.filter((p) => p.method === m && p.status === "aprovado").reduce((a, p) => a + p.amount, 0) }))} />,
-          side: <Donut data={(["aprovado", "em_analise", "rejeitado"] as const).map((s) => ({ key: s, value: payments.filter((p) => p.status === s).length }))} />,
+          chart: <HBars currency data={methods.map((m) => ({ label: labels[m], value: kz(rows.filter((p) => p.method === m && p.status === "aprovado").reduce((a, p) => a + p.amountCents, 0)) }))} />,
+          side: <Donut data={(["aprovado", "em_analise", "rejeitado"] as const).map((s) => ({ key: s, value: rows.filter((p) => p.status === s).reduce((a, p) => a + p.count, 0) }))} />,
           // sem o módulo Pagamentos (Gestor Financeiro): só totais por trimestre e método, sem pagamentos individuais
           table: (canSeePayments
             ? {
@@ -112,16 +116,16 @@ export default function RelatoriosPage() {
             : {
                 head: ["Trimestre", "Método", "Pagamentos validados", "Valor validado (Kz)"],
                 rows: Array.from(
-                  payments
+                  rows
                     .filter((p) => p.status === "aprovado")
                     .reduce((m, p) => {
-                      const k = `${quotas.find((q) => q.id === p.quotaId)?.period ?? ""}|${p.method}`;
+                      const k = `${p.period}|${p.method}`;
                       const cur = m.get(k) ?? { n: 0, v: 0 };
-                      return m.set(k, { n: cur.n + 1, v: cur.v + (p.validatedAmount ?? p.amount) });
+                      return m.set(k, { n: cur.n + p.count, v: cur.v + p.validatedCents });
                     }, new Map<string, { n: number; v: number }>()),
                 )
                   .sort(([a], [b]) => b.localeCompare(a))
-                  .map(([k, x]) => [k.split("|")[0] ? formatQuarter(k.split("|")[0]) : "—", labels[k.split("|")[1] as keyof typeof labels], x.n, x.v]),
+                  .map(([k, x]) => [k.split("|")[0] ? formatQuarter(k.split("|")[0]) : "—", labels[k.split("|")[1] as keyof typeof labels], x.n, kz(x.v)]),
               }) as Table,
         };
       }
@@ -145,7 +149,7 @@ export default function RelatoriosPage() {
         };
       }
     }
-  }, [report, apartments, residents, payments, quotas, occurrences, visits, f, blocks, canSeePayments]);
+  }, [report, apartments, residents, payments, quotas, occurrences, visits, f, blocks, canSeePayments, finRows]);
 
   const title = tabs.find((t) => t.id === report)?.label ?? "";
   const isMoney = (h: string) => h.includes("(Kz)");
