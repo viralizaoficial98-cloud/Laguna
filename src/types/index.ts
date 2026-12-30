@@ -148,6 +148,8 @@ export interface Quota {
   paidAmount: number;
   /** Último pagamento submetido. */
   paymentId?: string;
+  /** Bloco — só na projecção agregada (perfis sem o módulo Quotas), onde `apartmentId` é um identificador aleatório. */
+  block?: string;
 }
 
 export type PaymentMethod = "transferencia" | "multicaixa" | "deposito" | "numerario";

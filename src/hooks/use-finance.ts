@@ -47,6 +47,9 @@ export function useFinance(filter: FinanceFilter = {}) {
     const nowPeriod = currentQuarter();
     const aptOf = new Map(apartments.map((a) => [a.id, a]));
     const matchApt = (id: string) => (!block || aptOf.get(id)?.block === block) && (!typology || aptOf.get(id)?.typology === typology);
+    // na projecção agregada (Gestor Financeiro) a quota traz o bloco e a tipologia, sem identificar a fracção
+    const blockOfQuota = (q: Quota) => q.block ?? aptOf.get(q.apartmentId)?.block;
+    const matchQuota = (q: Quota) => (q.block === undefined ? matchApt(q.apartmentId) : (!block || q.block === block) && (!typology || q.typology === typology));
     const remaining = (q: Quota) => Math.max(0, q.amount - q.paidAmount);
     const sum = (list: Quota[]) => list.reduce((a, q) => a + q.amount, 0);
     const paidSum = (list: Quota[]) => list.reduce((a, q) => a + q.paidAmount, 0);
@@ -54,7 +57,7 @@ export function useFinance(filter: FinanceFilter = {}) {
     const isOverdue = (q: Quota) => remaining(q) > 0 && q.dueDate < today && q.status !== "em_analise";
     const isPending = (q: Quota) => remaining(q) > 0 && q.dueDate >= today && q.status !== "em_analise";
 
-    const scoped = quotas.filter((q) => inPeriod(q.period, f) && matchApt(q.apartmentId));
+    const scoped = quotas.filter((q) => inPeriod(q.period, f) && matchQuota(q));
     const byStatus = (st: Quota["status"], list = scoped) => list.filter((q) => q.status === st);
 
     // despesas = lançamentos de Despesas (fonte única, igual aos mapas). Os custos registados nas tarefas de
@@ -76,7 +79,7 @@ export function useFinance(filter: FinanceFilter = {}) {
       .sort();
 
     const base = periods.map((period) => {
-      const list = quotas.filter((q) => q.period === period && matchApt(q.apartmentId));
+      const list = quotas.filter((q) => q.period === period && matchQuota(q));
       const pq = parseQuarter(period);
       const pe = expenseIndicators(fixedExpenses, { year: pq.year, quarter: pq.quarter });
       const reservas = confirmedRes.filter((r) => resPeriod(r) === period && matchApt(r.apartmentId)).reduce((a, r) => a + r.fee, 0);
@@ -103,7 +106,7 @@ export function useFinance(filter: FinanceFilter = {}) {
     const expensesByCategory = exp.byCategory;
 
     const byBlock = blockCodes.map((b) => {
-      const list = scoped.filter((q) => aptOf.get(q.apartmentId)?.block === b);
+      const list = scoped.filter((q) => blockOfQuota(q) === b);
       const paid = list.filter((q) => q.status === "pago").length;
       return {
         block: b,

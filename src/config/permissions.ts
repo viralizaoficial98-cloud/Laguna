@@ -122,12 +122,14 @@ const MATRIX: Record<Permission, Role[]> = {
   "residents.view": ["administrador", "gestor", "financeiro"],
   // pedidos de acesso (auto-cadastro): os mesmos perfis que gerem moradores
   "access.requests": ["administrador", "gestor"],
-  "quotas.manage": ["administrador", "financeiro", "gestor"],
-  "payments.review": ["administrador", "gestor", "financeiro"],
-  "payments.register": ["administrador", "financeiro", "gestor"],
+  // Gestor Financeiro sem Quotas, Pagamentos, Pagamento presencial, Comprovativos e Conta corrente
+  // (nem por URL directa nem por API): ver docs/DECLARACOES-E-MENU-FINANCEIRO.md
+  "quotas.manage": ["administrador", "gestor"],
+  "payments.review": ["administrador", "gestor"],
+  "payments.register": ["administrador", "gestor"],
   "payments.submit": ["morador"],
-  "receipts.issue": ["administrador", "financeiro", "gestor"],
-  "accounts.view": ["administrador", "financeiro", "gestor"],
+  "receipts.issue": ["administrador", "gestor"],
+  "accounts.view": ["administrador", "gestor"],
   // aprovar, pagar, anular e eliminar despesas
   "expenses.manage": ["financeiro", "gestor"],
   "expenses.view": ["administrador", "financeiro", "gestor", "assistente"],

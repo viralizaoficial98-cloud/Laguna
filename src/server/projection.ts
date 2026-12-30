@@ -3,7 +3,8 @@
  * pode consultar (matriz de permissões). Dados de outros moradores são omitidos ou anonimizados.
  */
 import type { DemoData } from "@/domain/engine";
-import type { MoveOut, Reservation, Session } from "@/types";
+import { randomBytes } from "node:crypto";
+import type { MoveOut, Payment, Quota, Reservation, Session } from "@/types";
 import { can } from "@/config/permissions";
 
 const none = <T,>(): T[] => [];
@@ -28,6 +29,51 @@ function publicMoveOut(m: MoveOut): MoveOut {
     operational: { status: m.operational.status, checklist: m.operational.checklist },
     history: [],
   };
+}
+
+/** Páginas dos módulos Quotas, Pagamentos, Pagamento presencial, Comprovativos e Conta corrente. */
+const PAYMENT_MODULES = ["/painel/quotas", "/painel/pagamentos", "/painel/pagamento-presencial", "/painel/comprovativos", "/painel/conta-corrente"];
+
+/**
+ * Perfis com indicadores financeiros mas sem os módulos de quotas e pagamentos (Gestor Financeiro): recebem
+ * apenas os valores necessários aos agregados do Dashboard, Receitas, Orçamento e Relatórios — sem fracção
+ * (identificador aleatório por pedido), referência, comprovativo, morador, recibo, notas nem quem validou.
+ */
+function aggregateOnly(d: DemoData): Pick<DemoData, "quotas" | "payments"> {
+  const tokens = new Map<string, string>();
+  const tok = (prefix: string, id: string) => {
+    const k = `${prefix}:${id}`;
+    if (!tokens.has(k)) tokens.set(k, `${prefix}_${randomBytes(6).toString("hex")}`);
+    return tokens.get(k)!;
+  };
+  const blockOf = new Map(d.apartments.map((a) => [a.id, a.block]));
+  const quotas: Quota[] = d.quotas.map((q) => ({
+    id: tok("q", q.id),
+    apartmentId: tok("f", q.apartmentId),
+    block: blockOf.get(q.apartmentId) ?? "",
+    period: q.period,
+    year: q.year,
+    quarter: q.quarter,
+    description: "",
+    amount: q.amount,
+    dueDate: q.dueDate,
+    status: q.status,
+    typology: q.typology,
+    paidAmount: q.paidAmount,
+  }));
+  const payments: Payment[] = d.payments.map((p) => ({
+    id: tok("p", p.id),
+    quotaId: tok("q", p.quotaId),
+    apartmentId: tok("f", p.apartmentId),
+    amount: p.amount,
+    validatedAmount: p.validatedAmount,
+    method: p.method,
+    reference: "",
+    paidAt: p.paidAt,
+    submittedAt: p.submittedAt,
+    status: p.status,
+  }));
+  return { quotas, payments };
 }
 
 export function projectFor(sess: Session, d: DemoData): DemoData {
@@ -89,8 +135,11 @@ export function projectFor(sess: Session, d: DemoData): DemoData {
   }
 
   if (sess.role === "gestor" || sess.role === "financeiro") {
+    // sem acesso aos módulos de quotas e pagamentos: só valores agregáveis e sem as notificações desses módulos
+    const restricted = !can(sess.role, "payments.review") && !can(sess.role, "quotas.manage") && !can(sess.role, "accounts.view");
     return {
       ...base,
+      ...(restricted ? { ...aggregateOnly(d), notifications: base.notifications.filter((n) => !PAYMENT_MODULES.some((m) => n.href === m || n.href?.startsWith(m + "?") || n.href?.startsWith(m + "/"))) } : {}),
       expenses: can(sess.role, "expenses.view") ? d.expenses : none(),
       expenseClasses: can(sess.role, "expenses.view") ? d.expenseClasses : none(),
       visits: can(sess.role, "visits.view_all") ? d.visits : none(),

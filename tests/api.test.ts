@@ -120,14 +120,14 @@ async function main() {
   ok("morador submete comprovativo → Em Validação", sub.status === 200, JSON.stringify(sub.data.error));
   const payment = ((await ges.state()).payments as { id: string; quotaId: string; status: string }[]).find((p) => p.quotaId === quota!.id && p.status === "em_analise")!;
   ok("Nelson vê o pagamento em validação", !!payment);
-  ok("Saraiva recebe a notificação", ((await fin.state()).notifications as { title: string }[]).some((n) => n.title === "Comprovativo para validação"));
+  ok("Gestor recebe a notificação; Gestor Financeiro não (sem o módulo Pagamentos)", ((await ges.state()).notifications as { title: string }[]).some((n) => n.title === "Comprovativo para validação") && !((await fin.state()).notifications as { title: string }[]).some((n) => n.title === "Comprovativo para validação"));
   ok("Nelson recebe a notificação", ((await ges.state()).notifications as { title: string }[]).some((n) => n.title === "Comprovativo para validação"));
   ok("morador não pode aprovar o próprio pagamento", (await mor.action("reviewPayment", payment.id, "aprovado")).status === 403);
   ok("Portaria não pode aprovar pagamentos", (await por.action("reviewPayment", payment.id, "aprovado")).status === 403);
-  ok("comprovativo acessível ao autor e à gestão", (await mor.req(`/api/files/${fileId}`)).status === 200 && (await fin.req(`/api/files/${fileId}`)).status === 200);
+  ok("comprovativo acessível ao autor e a quem valida; recusado ao Gestor Financeiro", (await mor.req(`/api/files/${fileId}`)).status === 200 && (await ges.req(`/api/files/${fileId}`)).status === 200 && (await fin.req(`/api/files/${fileId}`)).status === 403);
   ok("comprovativo inacessível à Portaria e a outro morador", (await por.req(`/api/files/${fileId}`)).status === 403 && (await mor2.req(`/api/files/${fileId}`)).status === 403);
-  // Nelson e Saraiva decidem ao mesmo tempo → apenas uma decisão
-  const [r1, r2] = await Promise.all([ges.action("reviewPayment", payment.id, "aprovado"), fin.action("reviewPayment", payment.id, "rejeitado", { note: "teste de concorrência" })]);
+  // Nelson e José decidem ao mesmo tempo → apenas uma decisão
+  const [r1, r2] = await Promise.all([ges.action("reviewPayment", payment.id, "aprovado"), adm.action("reviewPayment", payment.id, "rejeitado", { note: "teste de concorrência" })]);
   const okCount = [r1, r2].filter((r) => r.status === 200).length;
   ok("decisões simultâneas: apenas uma é aceite (transacção)", okCount === 1, `${r1.status}/${r2.status}`);
   const loser = r1.status === 200 ? r2 : r1;

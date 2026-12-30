@@ -138,10 +138,10 @@ export const appNavigation: AppNavGroup[] = [
   {
     label: "Financeiro",
     items: [
-      { href: "/painel/pagamentos", label: "Pagamentos e comprovativos", icon: Banknote, roles: STAFF, labelFor: { gestor: "Validação de pagamentos" } },
-      { href: "/painel/quotas", label: "Quotas trimestrais", icon: Wallet, roles: FIN },
-      { href: "/painel/conta-corrente", label: "Conta corrente", icon: ClipboardList, roles: FIN },
-      { href: "/painel/pagamento-presencial", label: "Registar pagamento presencial", icon: HandCoins, roles: FIN },
+      { href: "/painel/pagamentos", label: "Pagamentos e comprovativos", icon: Banknote, roles: ["administrador", "gestor"], labelFor: { gestor: "Validação de pagamentos" } },
+      { href: "/painel/quotas", label: "Quotas trimestrais", icon: Wallet, roles: ADM },
+      { href: "/painel/conta-corrente", label: "Conta corrente", icon: ClipboardList, roles: ADM },
+      { href: "/painel/pagamento-presencial", label: "Registar pagamento presencial", icon: HandCoins, roles: ADM },
       { href: "/painel/receitas", label: "Receitas", icon: PiggyBank, roles: FIN },
       { href: "/painel/despesas", label: "Despesas", icon: Coins, roles: EXP },
       { href: "/painel/despesas/mapas", label: "Mapas de despesas", icon: Table2, roles: EXP },

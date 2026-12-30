@@ -84,9 +84,9 @@ async function main() {
   // liquidadas com pagamentos reais (mantém a integridade quotas ↔ pagamentos verificada por db:verify)
   for (const q of await prisma.quota.findMany({ where: { apartmentId: settled.id } })) {
     const due = Math.round((Number(q.amount) - Number(q.paidAmount)) * 100) / 100;
-    if (due > 0 && q.status !== "em_analise") await fin.action("registerPayment", { quotaId: q.id, apartmentId: settled.id, amount: due, method: "transferencia", paidAt: "2026-12-01", validate: true, clientKey: key() });
+    if (due > 0 && q.status !== "em_analise") await ges.action("registerPayment", { quotaId: q.id, apartmentId: settled.id, amount: due, method: "transferencia", paidAt: "2026-12-01", validate: true, clientKey: key() });
   }
-  const state = await fin.state();
+  const state = await ges.state();
   const quotas = state.quotas as unknown as { id: string; apartmentId: string; amount: number; paidAmount: number; status: string; period: string }[];
   const payments = state.payments as unknown as { quotaId: string; status: string }[];
   const byApt = new Map<string, typeof quotas>();
@@ -100,12 +100,12 @@ async function main() {
   ok("fracção sem saldo em aberto: lista vazia", !!noneApt && eligible(noneApt!).length === 0);
   const target = eligible(multi)[0];
   const wrongApt = [...byApt.keys()].find((a) => a !== multi)!;
-  const wrong = await fin.action("registerPayment", { quotaId: target.id, apartmentId: wrongApt, amount: 1000, method: "numerario", paidAt: new Date().toISOString().slice(0, 10), clientKey: key() });
+  const wrong = await ges.action("registerPayment", { quotaId: target.id, apartmentId: wrongApt, amount: 1000, method: "numerario", paidAt: new Date().toISOString().slice(0, 10), clientKey: key() });
   ok("servidor recusa quota que não pertence à fracção", wrong.status === 422 && String(wrong.data.error).includes("não pertence"), `${wrong.status} ${wrong.text.slice(0, 160)}`);
-  const good = await fin.action("registerPayment", { quotaId: target.id, apartmentId: multi, amount: 1000, method: "numerario", paidAt: new Date().toISOString().slice(0, 10), validate: true, clientKey: key() });
+  const good = await ges.action("registerPayment", { quotaId: target.id, apartmentId: multi, amount: 1000, method: "numerario", paidAt: new Date().toISOString().slice(0, 10), validate: true, clientKey: key() });
   ok("pagamento parcial registado na quota da fracção", good.status === 200, good.text.slice(0, 160));
   const paidQuota = quotas.find((q) => q.status === "pago")!;
-  ok("quota sem saldo recusada no servidor", (await fin.action("registerPayment", { quotaId: paidQuota.id, apartmentId: paidQuota.apartmentId, amount: 1, method: "numerario", paidAt: "2026-12-01", clientKey: key() })).status === 422);
+  ok("quota sem saldo recusada no servidor", (await ges.action("registerPayment", { quotaId: paidQuota.id, apartmentId: paidQuota.apartmentId, amount: 1, method: "numerario", paidAt: "2026-12-01", clientKey: key() })).status === 422);
   ok("morador não regista pagamentos presenciais", (await mor.action("registerPayment", { quotaId: target.id, apartmentId: multi, amount: 1, method: "numerario", paidAt: "2026-12-01", clientKey: key() })).status === 403);
 
   // ————— 6. Reservas —————
@@ -132,33 +132,33 @@ async function main() {
   ok("Administrador carrega assinatura gráfica", (await adm.req("/api/signature", { method: "POST", body: form })).status === 201);
   const sig = await prisma.signature.findFirstOrThrow({ where: { userId: "usr_jose_leiria", active: true } });
   // dois pagamentos validados novos (recibos por emitir) — o teste pode ser repetido na mesma base
-  for (const q of eligible(multi).slice(1, 3)) await fin.action("registerPayment", { quotaId: q.id, apartmentId: multi, amount: 500, method: "numerario", paidAt: "2026-12-01", validate: true, clientKey: key() });
+  for (const q of eligible(multi).slice(1, 3)) await ges.action("registerPayment", { quotaId: q.id, apartmentId: multi, amount: 500, method: "numerario", paidAt: "2026-12-01", validate: true, clientKey: key() });
   const approved = await prisma.payment.findMany({ where: { status: "aprovado", receiptNumber: { not: null }, receiptSignature: null }, orderBy: { submittedAt: "desc" }, take: 3 });
   const legacy = await prisma.payment.findFirst({ where: { receiptSignature: { contains: "legacy" } } });
   ok("há recibos novos para emitir e recibos antigos preservados", approved.length >= 2 && !!legacy);
-  let info = await fin.req(`/api/receipts/${approved[0].id}`);
+  let info = await ges.req(`/api/receipts/${approved[0].id}`);
   ok("sem autorização de uso: nenhuma assinatura disponível (instrução no fluxo)", info.status === 200 && (info.data.signers as unknown[]).length === 0);
-  const noSig = await fin.req(`/api/receipts/${approved[0].id}`, { method: "POST", json: { signatureId: null } });
+  const noSig = await ges.req(`/api/receipts/${approved[0].id}`, { method: "POST", json: { signatureId: null } });
   ok("emissão sem assinatura configurada: versão fixada sem assinatura gráfica", noSig.status === 200 && (noSig.data.issued as { signatureId: null }).signatureId === null);
   ok("financeiro não pode autorizar usos de assinatura (signature.manage)", (await fin.req("/api/signature", { method: "PATCH", json: { uses: { receipts: true } } })).status === 403);
   ok("titular autoriza a assinatura gráfica em recibos e circulares", (await adm.req("/api/signature", { method: "PATCH", json: { uses: { receipts: true, circulars: true } } })).status === 200);
-  info = await fin.req(`/api/receipts/${approved[1].id}`);
+  info = await ges.req(`/api/receipts/${approved[1].id}`);
   ok("assinatura autorizada disponível para seleccionar", (info.data.signers as { id: string }[]).some((s) => s.id === sig.id));
-  ok("pré-visualização da assinatura autorizada (gestão)", (await fin.req(`/api/signatures/${sig.id}/image?use=receipts`)).headers.get("content-type") === "image/png");
-  const issued = await fin.req(`/api/receipts/${approved[1].id}`, { method: "POST", json: { signatureId: sig.id } });
+  ok("pré-visualização da assinatura autorizada (gestão)", (await ges.req(`/api/signatures/${sig.id}/image?use=receipts`)).headers.get("content-type") === "image/png");
+  const issued = await ges.req(`/api/receipts/${approved[1].id}`, { method: "POST", json: { signatureId: sig.id } });
   ok("emissão com assinatura gráfica", issued.status === 200 && (issued.data.issued as { signatureId: string }).signatureId === sig.id);
-  const again = await fin.req(`/api/receipts/${approved[1].id}`, { method: "POST", json: { signatureId: null } });
+  const again = await ges.req(`/api/receipts/${approved[1].id}`, { method: "POST", json: { signatureId: null } });
   ok("versão emitida preservada (nova emissão não altera)", (again.data.issued as { signatureId: string }).signatureId === sig.id && again.data.created === false);
-  ok("imagem da versão emitida servida à gestão", (await fin.req(`/api/receipts/${approved[1].id}/signature`)).headers.get("content-type") === "image/png");
+  ok("imagem da versão emitida servida à gestão", (await ges.req(`/api/receipts/${approved[1].id}/signature`)).headers.get("content-type") === "image/png");
   const p1 = await prisma.payment.findUniqueOrThrow({ where: { id: approved[1].id } });
   const owner = p1.residentId ? await prisma.user.findFirst({ where: { residentId: p1.residentId } }) : null;
   ok("morador de outra fracção não acede ao recibo", (await mor.req(`/api/receipts/${approved[1].id}`)).status === 403 || owner?.email === "manuel.muenho@residenciallaguna.ao");
   ok("Portaria sem acesso ao recibo nem à imagem", (await por.req(`/api/receipts/${approved[1].id}`)).status === 403 && (await por.req(`/api/receipts/${approved[1].id}/signature`)).status === 403);
   ok("Portaria não vê assinaturas disponíveis", (await por.req("/api/signatures/available?use=receipts")).status === 403);
-  ok("recibo antigo mantém-se sem assinatura gráfica", ((await fin.req(`/api/receipts/${legacy!.id}`)).data.issued as { legacy?: boolean }).legacy === true);
+  ok("recibo antigo mantém-se sem assinatura gráfica", ((await ges.req(`/api/receipts/${legacy!.id}`)).data.issued as { legacy?: boolean }).legacy === true);
   const demoApt = "apt_06_201";
   const demoQuota = eligible(demoApt).find((q) => !payments.some((p) => p.quotaId === q.id && p.status === "em_analise"));
-  if (demoQuota) await fin.action("registerPayment", { quotaId: demoQuota.id, apartmentId: demoApt, amount: 100, method: "numerario", paidAt: "2026-12-01", validate: true, clientKey: key() });
+  if (demoQuota) await ges.action("registerPayment", { quotaId: demoQuota.id, apartmentId: demoApt, amount: 100, method: "numerario", paidAt: "2026-12-01", validate: true, clientKey: key() });
   const morPay = await prisma.payment.findFirst({ where: { OR: [{ residentId: "res_demo" }, { apartmentId: demoApt }], status: "aprovado", receiptNumber: { not: null }, receiptSignature: null }, orderBy: { submittedAt: "desc" } });
   if (morPay) {
     const mi = await mor.req(`/api/receipts/${morPay.id}`, { method: "POST", json: {} });
@@ -239,27 +239,27 @@ async function main() {
   await setEmail(qc.apartmentId, "temporario.ficticio@exemplo.test");
   await setEmail(qd.apartmentId, "");
   const k1 = key();
-  const s1 = await fin.req("/api/reminders", { method: "POST", json: { quotaId: qa.id, clientKey: k1 } });
+  const s1 = await ges.req("/api/reminders", { method: "POST", json: { quotaId: qa.id, clientKey: k1 } });
   ok("lembrete enviado (SMTP aceitou)", s1.status === 200 && s1.data.email === "enviado" && s1.data.portal === "entregue", JSON.stringify(s1.data));
   ok("destinatário mascarado na resposta", String(s1.data.recipient).startsWith("m***@"));
   ok("montante e fracção devolvidos", Number(s1.data.amount) > 0 && String(s1.data.apartment).startsWith("Bloco"));
-  const dup = await fin.req("/api/reminders", { method: "POST", json: { quotaId: qa.id, clientKey: k1 } });
+  const dup = await ges.req("/api/reminders", { method: "POST", json: { quotaId: qa.id, clientKey: k1 } });
   ok("duplo clique (mesma chave) não duplica", dup.status === 200 && dup.data.repeated === true && dup.data.id === s1.data.id);
-  ok("repetição imediata para a mesma quota recusada", (await fin.req("/api/reminders", { method: "POST", json: { quotaId: qa.id, clientKey: key() } })).status === 409);
-  const s2 = await fin.req("/api/reminders", { method: "POST", json: { quotaId: qb.id, clientKey: key() } });
+  ok("repetição imediata para a mesma quota recusada", (await ges.req("/api/reminders", { method: "POST", json: { quotaId: qa.id, clientKey: key() } })).status === 409);
+  const s2 = await ges.req("/api/reminders", { method: "POST", json: { quotaId: qb.id, clientKey: key() } });
   ok("erro definitivo do SMTP: falhou", s2.status === 200 && s2.data.email === "falhou" && String(s2.data.error).includes("550"), JSON.stringify(s2.data));
-  const s3 = await fin.req("/api/reminders", { method: "POST", json: { quotaId: qc.id, clientKey: key() } });
+  const s3 = await ges.req("/api/reminders", { method: "POST", json: { quotaId: qc.id, clientKey: key() } });
   ok("erro temporário: em fila para nova tentativa", s3.status === 200 && s3.data.email === "em_fila");
-  const s4 = await fin.req("/api/reminders", { method: "POST", json: { quotaId: qd.id, clientKey: key() } });
+  const s4 = await ges.req("/api/reminders", { method: "POST", json: { quotaId: qd.id, clientKey: key() } });
   ok("sem contacto válido: indicado (notificação no portal mantém-se)", s4.status === 200 && s4.data.email === "sem_contacto");
   if (noResident) {
-    const s5 = await fin.req("/api/reminders", { method: "POST", json: { quotaId: noResident.id, clientKey: key() } });
+    const s5 = await ges.req("/api/reminders", { method: "POST", json: { quotaId: noResident.id, clientKey: key() } });
     ok("fracção sem morador activo: sem destinatário (indicado)", s5.status === 200 && s5.data.portal === "sem_morador" && s5.data.email === "sem_contacto");
   }
   ok("notificação do lembrete criada para o morador", !!(await prisma.notification.findUnique({ where: { id: `ntf_${s1.data.id}` } })));
   ok("Portaria e morador não enviam lembretes", (await por.req("/api/reminders", { method: "POST", json: { quotaId: qa.id, clientKey: key() } })).status === 403 && (await mor.req("/api/reminders", { method: "POST", json: { quotaId: qa.id, clientKey: key() } })).status === 403);
   const paidQ = await prisma.quota.findFirstOrThrow({ where: { status: "pago" } });
-  ok("quota paga não recebe lembrete", (await fin.req("/api/reminders", { method: "POST", json: { quotaId: paidQ.id, clientKey: key() } })).status === 409);
+  ok("quota paga não recebe lembrete", (await ges.req("/api/reminders", { method: "POST", json: { quotaId: paidQ.id, clientKey: key() } })).status === 409);
   ok("SMTP falso recebeu apenas o envio aceite", received.some((l) => l.includes("morador.ficticio@exemplo.test")) && !received.some((l) => l.includes("rejeita")));
 
   // ————— 9. Emissão automática —————
@@ -299,7 +299,7 @@ async function main() {
   ok("viragem de ano (00:30 em Luanda): emite o 1.º trimestre do novo ano", String(turn.periods).includes(`${yr.year}-T1`) && (await prisma.quota.count({ where: { period: `${yr.year}-T1` } })) === activeApts);
   const runs = await prisma.scheduledRun.findMany({ where: { job: "emissao_quotas" }, orderBy: { id: "desc" }, take: 3 });
   ok("execuções registadas com resultado", runs.length === 3 && runs.every((r) => r.finishedAt && r.status !== "em_curso"));
-  ok("estado da emissão disponível à gestão e recusado ao morador", (await fin.req("/api/quotas/emission")).status === 200 && (await mor.req("/api/quotas/emission")).status === 403 && (await mor.req("/api/quotas/emission", { method: "POST" })).status === 403);
+  ok("estado da emissão disponível à gestão e recusado ao morador", (await ges.req("/api/quotas/emission")).status === 200 && (await mor.req("/api/quotas/emission")).status === 403 && (await mor.req("/api/quotas/emission", { method: "POST" })).status === 403);
 
   smtp.close();
   console.log(`\n${counts.pass} passaram · ${counts.fail} falharam`);

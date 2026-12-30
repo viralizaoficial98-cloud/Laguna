@@ -8,7 +8,7 @@
 import { createStore } from "zustand/vanilla";
 import { createActions, runWithContext, type DemoActions, type DemoData, type DomainSet } from "@/domain/engine";
 import type { Session } from "@/types";
-import { PermissionError } from "@/config/permissions";
+import { PermissionError, can, type Permission } from "@/config/permissions";
 import { prisma } from "./db";
 import { acquireWriteLock, bumpVersion, loadState, persistDiff, ConflictError, isTransientConflict } from "./state";
 import { MappingError } from "./mapping";
@@ -77,6 +77,29 @@ export const ALLOWED_ACTIONS = new Set<keyof DemoActions>([
 
 export { ActionError };
 
+/**
+ * Permissão exigida antes de abrir a transacção (antes de ler ou alterar registos): Quotas, Pagamentos,
+ * Pagamento presencial e validação de comprovativos. O motor volta a verificar dentro da operação.
+ */
+function requiredPermission(name: string, args: unknown[]): Permission | null {
+  switch (name) {
+    case "emitQuotas":
+      return "quotas.manage";
+    case "reviewPayment":
+      return "payments.review";
+    case "registerPayment":
+      return "payments.register";
+    case "updateSettings": {
+      const patch = (args[0] ?? {}) as Record<string, unknown>;
+      return "quotaByTypology" in patch || "dueDay" in patch || "allowPartial" in patch ? "quotas.manage" : null;
+    }
+    case "decideCharge":
+      return args[1] === "pago" ? "payments.register" : null;
+    default:
+      return null;
+  }
+}
+
 /** Remove conteúdos de ficheiros embebidos: os anexos têm de ser enviados por /api/files. */
 function stripInline<T>(v: T): T {
   if (Array.isArray(v)) return v.map(stripInline) as T;
@@ -97,6 +120,11 @@ export async function runAction(session: Session, name: string, args: unknown[],
   while (normalized.length && normalized[normalized.length - 1] === undefined) normalized.pop();
   const clean = stripInline(normalized);
   validateActionArgs(name, clean);
+  const perm = requiredPermission(name, clean);
+  if (perm && !can(session.role, perm)) {
+    await logAction(session, name, false, "Operação não autorizada para o seu perfil.", 0, 0);
+    throw new ActionError("Operação não autorizada para o seu perfil.", 403);
+  }
 
   const started = Date.now();
   let changes = 0;

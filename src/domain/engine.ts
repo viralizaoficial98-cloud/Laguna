@@ -998,7 +998,7 @@ export function createActions(set: DomainSet, get: DomainGet): DemoActions {
       },
 
       decideCharge: (id, decision) => {
-        // confirmar/anular: validação administrativa · liquidar: Gestor Financeiro
+        // confirmar/anular: validação administrativa · liquidar (registo de pagamento): Administração e Gestor
         assertCan(decision === "pago" ? "payments.register" : "charges.confirm");
         const sess = session()!;
         set((s) => ({

@@ -2,6 +2,7 @@
  * Armazenamento de anexos fora da pasta pública (STORAGE_DIR). Os ficheiros são servidos apenas
  * através de /api/files/:id após verificação da sessão e do perfil.
  */
+import { can } from "@/config/permissions";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -91,6 +92,8 @@ export async function readAuthorized(id: string, sess: Session) {
     published = notice + doc > 0;
   }
   const ownResident = sess.role === "morador" && !!sess.residentId && f.residentId === sess.residentId;
+  // comprovativos de pagamento: só quem valida pagamentos (ou o próprio morador/autor); o Gestor Financeiro não
+  if (f.category === "proof" && staff && !own && !can(sess.role, "payments.review")) throw new ActionError("Sem permissão para este ficheiro.", 403);
   // a imagem de assinatura só é legível pelo próprio titular (nem a restante gestão a pode descarregar)
   if (f.category === "signature" && f.ownerUserId !== sess.userId) throw new ActionError("Sem permissão para este ficheiro.", 403);
   if (!staff && !own && !published && !ownResident) throw new ActionError("Sem permissão para este ficheiro.", 403);

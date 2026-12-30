@@ -60,11 +60,31 @@ perfis mantêm a navegação.
 Permissões: o Gestor Financeiro recebe `staff.view` e `payroll.view` (consulta, incluindo a exportação CSV da folha).
 Não recebe `staff.manage`, `payroll.manage`, `payroll.validate` nem acesso administrativo.
 
-**Acessos directos que continuam (só a navegação mudou):** por URL ou API, o Gestor Financeiro continua a poder
-abrir o que as permissões já lhe davam, ou seja quotas, pagamentos e validação de comprovativos, pagamento
-presencial, conta corrente, fracções, moradores (consulta), desocupações, reservas, ocorrências (consulta),
-circulares/comunicados (leitura) e declarações (download). Se for preciso bloquear algum destes acessos, isso é uma
-alteração de permissões à parte.
+### Quotas, Pagamentos, Pagamento presencial, Comprovativos e Conta corrente — bloqueados também por URL e API
+
+O Gestor Financeiro deixou de ter `quotas.manage`, `payments.review`, `payments.register`, `receipts.issue` e
+`accounts.view`. Os restantes perfis mantêm-nas (Administrador e Gestor; o morador continua com as suas quotas,
+pagamentos, comprovativos e recibos).
+
+| Superfície | Comportamento para o Gestor Financeiro |
+| --- | --- |
+| Páginas `/painel/quotas`, `/pagamentos`, `/pagamento-presencial`, `/comprovativos`, `/conta-corrente` (e sub-rotas) | «Acesso não disponível para este perfil» |
+| Acções `registerPayment`, `reviewPayment`, `emitQuotas`, `updateSettings` (valores das quotas), `decideCharge` («pago») | 403 antes de abrir a transacção (`src/server/actions.ts`); o motor volta a verificar |
+| `/api/receipts/:id` (consulta, emissão, imagem da assinatura), `/api/signatures/available?use=receipts` | 403 antes de ler o pagamento |
+| `/api/reminders` (lista e envio), `/api/quotas/emission` | 403 |
+| `/api/files/:id` de comprovativos de pagamento | 403 (o autor e quem valida continuam a abrir) |
+| `/api/state` (partilhado com o Dashboard, Receitas e Relatórios) | quotas e pagamentos só com valores agregáveis: identificadores aleatórios por pedido, sem fracção, referência, comprovativo, morador, recibo, notas nem validador; o bloco e a tipologia mantêm os filtros do Dashboard; sem notificações destes módulos |
+| Relatórios › Pagamentos | totais por trimestre e método (sem pagamentos individuais) |
+
+Módulos autorizados que continuam a funcionar com estes dados: Dashboard financeiro (mesmos totais), Receitas,
+Despesas, Mapas, Famílias, Fornecedores, Orçamento e execução, Relatórios financeiros e Gestão de Pessoal (consulta).
+
+Efeito colateral a ter presente: na desocupação, o Gestor Financeiro continua a fazer a verificação financeira, mas o
+**registo de pagamentos** da regularização (quotas e encargos) passa a ser feito pela Administração ou pelo Gestor.
+
+Outras áreas fora destes cinco módulos que o Gestor Financeiro continua a abrir por URL directa (sem estarem no menu):
+fracções, moradores (consulta), desocupações, reservas (validação de pagamentos de reservas), ocorrências (consulta),
+circulares/comunicados (leitura) e declarações (descarregamento).
 
 ## Migração
 
@@ -84,3 +104,8 @@ hashes nem códigos):
 fracção sem moradores, titular de outra fracção recusado, emissão sem/com assinatura, pré-visualização, conteúdo do
 PDF (rodapé, «A Administração», sem «Tipologia»), requerente descarrega e outra conta recusada, verificação (nome
 completo, Assinado/Emitido por), declarações antigas (código e hash) e o menu do Gestor Financeiro.
+
+`npm run test:financeiro` usa registos existentes da base de ensaio (quota em aberto, comprovativo em análise,
+pagamento com recibo, ficheiro de comprovativo, encargo) e confirma: recusa (403) do Gestor Financeiro nas páginas,
+acções, recibos, lembretes, emissão e ficheiros; registos inalterados; os mesmos pedidos aceites para o
+Gestor/Administrador; estado sem identificadores e com os mesmos totais; módulos autorizados a responder.

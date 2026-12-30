@@ -29,6 +29,7 @@ export default function RelatoriosPage() {
   const session = useSession();
   // o Gestor Operacional não tem acesso aos relatórios financeiros nem de cadastro
   const opsOnly = !can(session?.role, "finance.view");
+  const canSeePayments = can(session?.role, "payments.review");
   const [report, setReport] = useState<Report>(opsOnly ? "ocorrencias" : "ocupacao");
   const apartments = useDemoStore((s) => s.apartments);
   const residents = useDemoStore((s) => s.residents);
@@ -102,10 +103,26 @@ export default function RelatoriosPage() {
         return {
           chart: <HBars currency data={methods.map((m) => ({ label: labels[m], value: payments.filter((p) => p.method === m && p.status === "aprovado").reduce((a, p) => a + p.amount, 0) }))} />,
           side: <Donut data={(["aprovado", "em_analise", "rejeitado"] as const).map((s) => ({ key: s, value: payments.filter((p) => p.status === s).length }))} />,
-          table: {
-            head: ["Fracção", "Trimestre", "Referência", "Método", "Valor (Kz)", "Estado"],
-            rows: [...payments].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).map((p) => [aptLabel(apartments, p.apartmentId), formatQuarter(quotas.find((q) => q.id === p.quotaId)?.period ?? "2026-T1"), p.reference, labels[p.method], p.amount, statusLabel(p.status)]),
-          } as Table,
+          // sem o módulo Pagamentos (Gestor Financeiro): só totais por trimestre e método, sem pagamentos individuais
+          table: (canSeePayments
+            ? {
+                head: ["Fracção", "Trimestre", "Referência", "Método", "Valor (Kz)", "Estado"],
+                rows: [...payments].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).map((p) => [aptLabel(apartments, p.apartmentId), formatQuarter(quotas.find((q) => q.id === p.quotaId)?.period ?? "2026-T1"), p.reference, labels[p.method], p.amount, statusLabel(p.status)]),
+              }
+            : {
+                head: ["Trimestre", "Método", "Pagamentos validados", "Valor validado (Kz)"],
+                rows: Array.from(
+                  payments
+                    .filter((p) => p.status === "aprovado")
+                    .reduce((m, p) => {
+                      const k = `${quotas.find((q) => q.id === p.quotaId)?.period ?? ""}|${p.method}`;
+                      const cur = m.get(k) ?? { n: 0, v: 0 };
+                      return m.set(k, { n: cur.n + 1, v: cur.v + (p.validatedAmount ?? p.amount) });
+                    }, new Map<string, { n: number; v: number }>()),
+                )
+                  .sort(([a], [b]) => b.localeCompare(a))
+                  .map(([k, x]) => [k.split("|")[0] ? formatQuarter(k.split("|")[0]) : "—", labels[k.split("|")[1] as keyof typeof labels], x.n, x.v]),
+              }) as Table,
         };
       }
       case "visitas": {
@@ -128,7 +145,7 @@ export default function RelatoriosPage() {
         };
       }
     }
-  }, [report, apartments, residents, payments, quotas, occurrences, visits, f, blocks]);
+  }, [report, apartments, residents, payments, quotas, occurrences, visits, f, blocks, canSeePayments]);
 
   const title = tabs.find((t) => t.id === report)?.label ?? "";
   const isMoney = (h: string) => h.includes("(Kz)");
