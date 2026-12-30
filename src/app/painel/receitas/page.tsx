@@ -1,10 +1,11 @@
 "use client";
 
+import { useFinanceRows } from "@/hooks/use-finance";
+import { quotaReceiptsInYear } from "@/domain/finance-summary";
 import { Ban, PiggyBank, Plus, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useApi } from "@/hooks/use-api";
-import { useDemoStore } from "@/store/demo-store";
 import { apiJson, formKey } from "@/lib/api-client";
 import { downloadXlsx } from "@/lib/excel-export";
 import { formatDate, formatKz, todayISO, currentYear } from "@/lib/utils";
@@ -44,12 +45,13 @@ export default function ReceitasPage() {
   const [year, setYear] = useState(currentYear());
   const { data, reload } = useApi<{ revenues: Revenue[] }>(`/api/revenues?year=${year}`);
   const { data: budget } = useApi<{ lines: Line[] }>(`/api/budget?year=${year}`);
-  const payments = useDemoStore((s) => s.payments);
+  // pagamentos validados (individuais ou, para o Gestor Financeiro, totais agrupados no servidor)
+  const { paymentRows } = useFinanceRows();
   const lines = (budget?.lines ?? []).filter((l) => l.kind === "receita" && !l.isGroup && !l.quotaShare);
   const [open, setOpen] = useState(false);
   const [voiding, setVoiding] = useState<Revenue | null>(null);
   const [reason, setReason] = useState("");
-  const quotaReceived = useMemo(() => payments.filter((p) => p.status === "aprovado" && p.paidAt.startsWith(String(year))).reduce((a, p) => a + (p.validatedAmount ?? p.amount), 0), [payments, year]);
+  const quotaReceived = useMemo(() => quotaReceiptsInYear(paymentRows, year), [paymentRows, year]);
   const list = data?.revenues ?? [];
   const other = list.filter((r) => r.status === "registada").reduce((a, r) => a + r.amount, 0);
   const lineName = (id: string | null) => lines.find((l) => l.id === id)?.name ?? "—";

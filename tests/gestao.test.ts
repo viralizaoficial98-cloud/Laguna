@@ -158,13 +158,13 @@ async function main() {
   ok("PDF inacessível à Portaria", (await por.req(`/api/files/${sd.pdfFileId}`)).status === 403);
   ok("morador é notificado da emissão", ((await mor.state()).notifications as { title: string }[]).some((n) => n.title.includes(dec.number)));
   const ver = await new Client("anon").req(`/api/verify?codigo=${sd.verificationCode}`);
-  ok("verificação pública por código QR (só iniciais)", ver.data.valid === true && ver.data.number === dec.number && !String(ver.data.holder).includes("Muenho"), JSON.stringify(ver.data));
+  ok("verificação pública por código QR (nome completo do titular, sem dados no URL)", ver.data.valid === true && ver.data.number === dec.number && ver.data.holder === "Manuel Muenho" && ver.data.signer === "Nelson Rodrigues", JSON.stringify(ver.data));
   ok("código inválido → não válido", (await new Client("anon").req("/api/verify?codigo=0000000000000000")).data.valid === false);
   ok("revogação exige motivo", (await ges.req(`/api/declarations/${dec.id}`, { method: "POST", json: { op: "revoke", reason: "" } })).status === 400);
   ok("Nelson revoga a declaração", (await ges.req(`/api/declarations/${dec.id}`, { method: "POST", json: { op: "revoke", reason: "Teste de revogação" } })).status === 200);
   ok("verificação mostra revogação", !!(await new Client("anon").req(`/api/verify?codigo=${sd.verificationCode}`)).data.revokedAt);
-  const myDecl = (await mor.req("/api/declarations")).data.declarations as { residentId: string }[];
-  ok("morador só vê as suas declarações", myDecl.every((d) => d.residentId === "res_demo"));
+  const myDecl = (await mor.req("/api/declarations")).data.declarations as { residentId: string; requesterResidentId: string | null }[];
+  ok("morador só vê as suas declarações (titular ou requerente)", myDecl.every((d) => d.residentId === "res_demo" || d.requesterResidentId === "res_demo"));
   // titularidade exige confirmação documental
   const tit = await ges.req("/api/declarations", { method: "POST", json: { typeCode: "titularidade", apartmentId: target.id, subject: "proprietario", purpose: "Teste" } });
   ok("emissão presencial (titularidade) criada", tit.status === 201, JSON.stringify(tit.data));

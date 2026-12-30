@@ -69,7 +69,9 @@ export function MoveOutDetail({ id }: { id: string }) {
   const role = session?.role;
   const m = useDemoStore((s) => s.moveOuts.find((x) => x.id === id));
   const state = useDemoStore();
-  const charges = state.charges.filter((c) => c.moveOutId === id || (m && c.apartmentId === m.apartmentId));
+  // consulta financeira do processo: calculada no servidor para perfis sem os módulos de quotas e pagamentos
+  const serverAccount = state.moveOutAccounts?.[id];
+  const charges = serverAccount ? serverAccount.chargeList : state.charges.filter((c) => c.moveOutId === id || (m && c.apartmentId === m.apartmentId));
   const [finNotes, setFinNotes] = useState("");
   const [authNotes, setAuthNotes] = useState("");
   const [checklist, setChecklist] = useState(m?.operational.checklist);
@@ -78,7 +80,7 @@ export function MoveOutDetail({ id }: { id: string }) {
   const [charge, setCharge] = useState({ description: "", justification: "", amount: "" });
   if (!m || !checklist) return null;
 
-  const acc = accountFor(state, m);
+  const acc = serverAccount ?? accountFor(state, m);
   const closed = ["autorizada", "concluida", "cancelada"].includes(m.status);
   const isOwner = role === "morador" && session?.residentId === m.residentId;
   const canFin = can(role, "moveout.financial");

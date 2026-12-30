@@ -12,7 +12,8 @@ import { stable } from "@/server/state";
 import { projectFor } from "@/server/projection";
 import { can } from "@/config/permissions";
 import type { Role, Session } from "@/types";
-import { todayISO } from "@/lib/utils";
+import { currentQuarter, todayISO } from "@/lib/utils";
+import { computeFinance, financeRowsOf, quotaReceiptsInYear } from "@/domain/finance-summary";
 
 let pass = 0, fail = 0;
 const ok = (name: string, cond: unknown, extra = "") => { if (cond) { pass++; console.log("  ✔", name); } else { fail++; console.log("  ✘", name, extra); } };
@@ -62,7 +63,10 @@ const qa = S().quotas.find((q) => q.id === quota.id)!;
 const pa = S().payments.find((p) => p.id === pay.id)!;
 ok("T8 aprovação actualiza quota (pago) e auditoria", qa.status === "pago" && qa.paidAmount === quota.amount && pa.reviewedBy === "Nelson Rodrigues" && pa.reviewedByRole === "gestor" && !!pa.receiptNumber);
 ok("T7b Saraiva vê a decisão (notificação)", S().notifications.some((x) => x.roles.includes("financeiro") && x.title.includes("Nelson")));
+as("jose.leiria@residenciallaguna.ao");
 as("saraiva@residenciallaguna.ao");
+throws("T9a Gestor Financeiro não valida comprovativos (payments.review)", () => S().reviewPayment(pay.id, "aprovado"), "payments.review");
+as("jose.leiria@residenciallaguna.ao");
 throws("T9 aprovação duplicada bloqueada", () => S().reviewPayment(pay.id, "aprovado"), "já foi aprovado");
 throws("decisão contraditória bloqueada", () => S().reviewPayment(pay.id, "rejeitado", { note: "x" }), "já foi aprovado");
 // parcial
@@ -72,7 +76,7 @@ const q2 = S().quotas.find((q) => q.apartmentId === pr.apartmentId && (q.status 
 ok("existe quota para teste parcial", !!q2);
 if (q2) {
   const p2 = S().submitPayment({ quotaId: q2.id, apartmentId: q2.apartmentId, residentId: pr.id, amount: q2.amount / 2, method: "multicaixa", reference: "", paidAt: `${todayISO()}T12:00:00` });
-  as("saraiva@residenciallaguna.ao");
+  as("jose.leiria@residenciallaguna.ao");
   throws("rejeição exige justificação", () => S().reviewPayment(p2.id, "rejeitado"), "justificação");
   S().reviewPayment(p2.id, "aprovado");
   ok("pagamento parcial → Parcialmente pago", S().quotas.find((q) => q.id === q2.id)!.status === "parcial");
@@ -132,11 +136,14 @@ as("saraiva@residenciallaguna.ao");
 S().runFinancialCheck(mo0.id, "teste");
 ok("verificação financeira → Regularização Financeira Pendente", S().moveOuts.find((m) => m.id === mo0.id)!.status === "regularizacao_pendente");
 throws("T19 declaração bloqueada com dívidas", () => S().authorizeMoveOut(mo0.id), "Regularização Financeira Pendente");
-// regularizar
+// regularizar: o registo de pagamentos é da Administração/Gestor (o Gestor Financeiro só faz a verificação)
+throws("T19b Gestor Financeiro não regista o pagamento da regularização (payments.register)", () => { const it = accountFor(S(), mo0).openItems.find((o) => o.period)!; const q = S().quotas.find((x) => x.apartmentId === mo0.apartmentId && x.period === it.period)!; S().registerPayment({ quotaId: q.id, amount: 1, method: "transferencia", reference: "", paidAt: todayISO() }); }, "payments.register");
+as("jose.leiria@residenciallaguna.ao");
 for (const it of accountFor(S(), mo0).openItems.filter((o) => o.period)) {
   const q = S().quotas.find((x) => x.apartmentId === mo0.apartmentId && x.period === it.period)!;
   S().registerPayment({ quotaId: q.id, amount: q.amount - q.paidAmount, method: "transferencia", reference: "", paidAt: todayISO() });
 }
+as("saraiva@residenciallaguna.ao");
 S().runFinancialCheck(mo0.id);
 ok("após regularização → situação regularizada", S().moveOuts.find((m) => m.id === mo0.id)!.financial.status === "regularizada", JSON.stringify(accountFor(S(), mo0).openItems));
 as("nelson.rodrigues@residenciallaguna.ao");
@@ -165,7 +172,11 @@ const M: [string, Role[]][] = [
   ["finance.limited", ["administrador", "gestor", "financeiro"]],
   ["operations.manage", ["gestor"]],
   ["elevators.view", ["administrador", "gestor", "morador"]],
-  ["payments.review", ["administrador", "gestor", "financeiro"]],
+  ["payments.review", ["administrador", "gestor"]],
+  ["payments.register", ["administrador", "gestor"]],
+  ["quotas.manage", ["administrador", "gestor"]],
+  ["receipts.issue", ["administrador", "gestor"]],
+  ["accounts.view", ["administrador", "gestor"]],
   ["payments.submit", ["morador"]],
   ["reservations.validate", ["gestor", "financeiro"]],
   ["reservations.request", ["morador"]],
@@ -211,8 +222,36 @@ console.log("Base de dados: mapeamento e projecção");
   ok("projecção Portaria: sem dados financeiros", pp.payments.length === 0 && pp.quotas.length === 0 && pp.expenses.length === 0 && pp.visits.length === d.visits.length);
   const pf = projectFor(mk("financeiro"), d);
   ok("projecção Gestor Financeiro: sem visitas, com despesas", pf.visits.length === 0 && pf.expenses.length === d.expenses.length);
+  ok("projecção Gestor Financeiro: sem linhas de quotas, pagamentos nem encargos", pf.quotas.length === 0 && pf.payments.length === 0 && pf.charges.length === 0 && !!pf.financeSummary);
+  const FORBIDDEN = ["id", "apartmentId", "aptId", "residentId", "quotaId", "reference", "proof", "receiptNumber", "note", "reviewedBy", "description"];
+  const keysOf = (o: unknown): string[] => (Array.isArray(o) ? o.flatMap(keysOf) : o && typeof o === "object" ? Object.entries(o).flatMap(([k, v]) => [k, ...keysOf(v)]) : []);
+  ok("agregados sem identificadores nem campos de registo", !keysOf([pf.financeSummary!.quotaGroups, pf.financeSummary!.paymentGroups]).some((k) => FORBIDDEN.includes(k)));
+  ok("agregados: menos grupos do que registos", pf.financeSummary!.quotaGroups.length < d.quotas.length && pf.financeSummary!.paymentGroups.length < d.payments.length);
+  // os indicadores calculados com os grupos coincidem com os calculados com os registos, para todos os filtros
+  const today = todayISO();
+  const nowP = currentQuarter();
+  const blockCodes = Array.from(new Set(d.apartments.map((x) => x.block))).sort();
+  const common = { apartments: d.apartments, expenses: d.expenses, opsTasks: d.opsTasks, reservations: d.reservations, blockCodes };
+  const raw = financeRowsOf({ quotas: d.quotas, payments: d.payments, apartments: d.apartments }, today);
+  const agg = financeRowsOf({ quotas: pf.quotas, payments: pf.payments, apartments: pf.apartments, financeSummary: pf.financeSummary }, today);
+  const years = [undefined, ...new Set(d.quotas.map((q) => q.year))];
+  let combos = 0;
+  let diffs = 0;
+  for (const year of years)
+    for (const quarter of [undefined, 1, 2, 3, 4])
+      for (const block of [undefined, ...blockCodes.slice(0, 3)])
+        for (const typology of [undefined, "T2", "Duplex"] as const) {
+          combos++;
+          const flt = { year, quarter, block, typology };
+          if (JSON.stringify(computeFinance({ ...raw, ...common }, flt, nowP)) !== JSON.stringify(computeFinance({ ...agg, ...common }, flt, nowP))) diffs++;
+        }
+  ok(`indicadores iguais com registos e com grupos (${combos} combinações de filtros)`, diffs === 0, `${diffs} diferentes`);
+  const yr = Number(nowP.slice(0, 4));
+  ok("Receitas: quotas recebidas no ano iguais", quotaReceiptsInYear(raw.paymentRows, yr) === quotaReceiptsInYear(agg.paymentRows, yr));
+  ok("desocupação: conta corrente de cada processo calculada no servidor", d.moveOuts.every((m) => { const strip = (a: ReturnType<typeof accountFor>) => JSON.stringify({ ...a, lines: a.lines.map((l) => ({ ...l, id: "", description: l.origin === "Pagamento" ? "" : l.description })), chargeList: undefined }); return strip(accountFor(d, m)) === strip(pf.moveOutAccounts![m.id]); }));
   const pg = projectFor(mk("gestor"), d);
   ok("projecção Gestor Operacional (centro de gestão): com despesas e pagamentos", pg.expenses.length === d.expenses.length && pg.payments.length === d.payments.length);
+  ok("projecção Gestor e Administrador: sem agregados (calculam a partir dos registos)", !pg.financeSummary && !projectFor(mk("administrador"), d).financeSummary && projectFor(mk("administrador"), d).quotas.length === d.quotas.length);
   ok("auditoria apenas para o Administrador", projectFor(mk("administrador"), { ...d, audit: [{ id: "a", at: "", by: "", role: "administrador", action: "x", entity: "y", entityId: "z" }] }).audit.length === 1 && pg.audit.length === 0);
 }
 

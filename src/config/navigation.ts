@@ -138,10 +138,10 @@ export const appNavigation: AppNavGroup[] = [
   {
     label: "Financeiro",
     items: [
-      { href: "/painel/pagamentos", label: "Pagamentos e comprovativos", icon: Banknote, roles: STAFF, labelFor: { gestor: "Validação de pagamentos" } },
-      { href: "/painel/quotas", label: "Quotas trimestrais", icon: Wallet, roles: FIN },
-      { href: "/painel/conta-corrente", label: "Conta corrente", icon: ClipboardList, roles: FIN },
-      { href: "/painel/pagamento-presencial", label: "Registar pagamento presencial", icon: HandCoins, roles: FIN },
+      { href: "/painel/pagamentos", label: "Pagamentos e comprovativos", icon: Banknote, roles: ["administrador", "gestor"], labelFor: { gestor: "Validação de pagamentos" } },
+      { href: "/painel/quotas", label: "Quotas trimestrais", icon: Wallet, roles: ADM },
+      { href: "/painel/conta-corrente", label: "Conta corrente", icon: ClipboardList, roles: ADM },
+      { href: "/painel/pagamento-presencial", label: "Registar pagamento presencial", icon: HandCoins, roles: ADM },
       { href: "/painel/receitas", label: "Receitas", icon: PiggyBank, roles: FIN },
       { href: "/painel/despesas", label: "Despesas", icon: Coins, roles: EXP },
       { href: "/painel/despesas/mapas", label: "Mapas de despesas", icon: Table2, roles: EXP },
@@ -296,6 +296,35 @@ export const gestorNavigation: AppNavGroup[] = [
 ];
 
 /**
+ * Menu do Gestor Financeiro: Dashboard, Gestão Financeira (sem quotas, pagamentos, pagamento presencial,
+ * comprovativos e contas correntes) e Gestão de Pessoal (consulta). Alteração de navegação: as permissões de
+ * acesso directo por URL mantêm-se (ver docs/DECLARACOES-E-MENU-FINANCEIRO.md).
+ */
+const F: Role[] = ["financeiro"];
+export const financeNavigation: AppNavGroup[] = [
+  { label: "Dashboard", items: [{ href: "/painel", label: "Dashboard financeiro", icon: LayoutDashboard, roles: F }] },
+  {
+    label: "Gestão Financeira",
+    items: [
+      { href: "/painel/receitas", label: "Receitas", icon: PiggyBank, roles: F },
+      { href: "/painel/despesas", label: "Despesas", icon: Coins, roles: F },
+      { href: "/painel/despesas/mapas", label: "Mapas mensal e trimestral", icon: Table2, roles: F },
+      { href: "/painel/despesas/familias", label: "Famílias de despesa", icon: Tags, roles: F },
+      { href: "/painel/fornecedores", label: "Fornecedores", icon: Truck, roles: F },
+      { href: "/painel/orcamento", label: "Orçamento e execução", icon: Landmark, roles: F },
+      { href: "/painel/relatorios", label: "Relatórios financeiros", icon: FileText, roles: F },
+    ],
+  },
+  {
+    label: "Gestão de Pessoal",
+    items: [
+      { href: "/painel/pessoal/trabalhadores", label: "Trabalhadores", icon: IdCard, roles: F },
+      { href: "/painel/pessoal/folhas", label: "Folhas salariais", icon: Sheet, roles: F },
+    ],
+  },
+];
+
+/**
  * Menu do Administrador de Configuração: painel simples com os cadastros do condomínio e o conteúdo do site.
  * Sem finanças, quotas, recibos, despesas, pessoal, assinaturas, pedidos de acesso ou gestão de utilizadores.
  */
@@ -319,6 +348,7 @@ export const configNavigation: AppNavGroup[] = [
 export function navForRole(role: Role): AppNavGroup[] {
   if (role === "gestor") return gestorNavigation;
   if (role === "configurador") return configNavigation;
+  if (role === "financeiro") return financeNavigation;
   return appNavigation
     .map((g) => ({
       ...g,
@@ -347,7 +377,7 @@ export function canAccess(role: Role, pathname: string) {
   if (ROUTE_ANY.includes(pathname)) return true;
   const rule = ROUTE_PERMISSIONS.find((r) => pathname === r.prefix || pathname.startsWith(r.prefix + "/"));
   if (rule) return can(role, rule.permission);
-  const items = [...appNavigation, ...gestorNavigation, ...configNavigation].flatMap((g) => g.items).filter((i) => pathname === i.href || pathname.startsWith(i.href + "/"));
+  const items = [...appNavigation, ...gestorNavigation, ...configNavigation, ...financeNavigation].flatMap((g) => g.items).filter((i) => pathname === i.href || pathname.startsWith(i.href + "/"));
   if (items.length === 0) return true;
   const longest = Math.max(...items.map((i) => i.href.length));
   // a mesma rota pode aparecer em grupos diferentes (ex.: Ocorrências para morador e gestor)

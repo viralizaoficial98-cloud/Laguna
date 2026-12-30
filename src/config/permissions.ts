@@ -122,12 +122,14 @@ const MATRIX: Record<Permission, Role[]> = {
   "residents.view": ["administrador", "gestor", "financeiro"],
   // pedidos de acesso (auto-cadastro): os mesmos perfis que gerem moradores
   "access.requests": ["administrador", "gestor"],
-  "quotas.manage": ["administrador", "financeiro", "gestor"],
-  "payments.review": ["administrador", "gestor", "financeiro"],
-  "payments.register": ["administrador", "financeiro", "gestor"],
+  // Gestor Financeiro sem Quotas, Pagamentos, Pagamento presencial, Comprovativos e Conta corrente
+  // (nem por URL directa nem por API): ver docs/DECLARACOES-E-MENU-FINANCEIRO.md
+  "quotas.manage": ["administrador", "gestor"],
+  "payments.review": ["administrador", "gestor"],
+  "payments.register": ["administrador", "gestor"],
   "payments.submit": ["morador"],
-  "receipts.issue": ["administrador", "financeiro", "gestor"],
-  "accounts.view": ["administrador", "financeiro", "gestor"],
+  "receipts.issue": ["administrador", "gestor"],
+  "accounts.view": ["administrador", "gestor"],
   // aprovar, pagar, anular e eliminar despesas
   "expenses.manage": ["financeiro", "gestor"],
   "expenses.view": ["administrador", "financeiro", "gestor", "assistente"],
@@ -136,10 +138,11 @@ const MATRIX: Record<Permission, Role[]> = {
   // completar a lista aprovada de famílias e subfamílias
   "expenses.classes": ["administrador", "gestor", "financeiro"],
   // Gestão de Pessoal: fichas dos trabalhadores (sem valores salariais)
-  "staff.view": ["administrador", "gestor", "assistente"],
+  // Gestor Financeiro: consulta de trabalhadores e folhas (sem criar, alterar nem validar)
+  "staff.view": ["administrador", "gestor", "assistente", "financeiro"],
   "staff.manage": ["administrador", "gestor", "assistente"],
   // folhas salariais (detalhe salarial individual) — perfis aprovados; o Gestor Financeiro só vê o total pago em Despesas
-  "payroll.view": ["administrador", "gestor", "assistente"],
+  "payroll.view": ["administrador", "gestor", "assistente", "financeiro"],
   "payroll.manage": ["administrador", "gestor", "assistente"],
   "payroll.validate": ["administrador", "gestor"],
   "notices.publish": ["administrador", "gestor"],

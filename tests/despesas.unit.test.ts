@@ -181,7 +181,9 @@ throws("morador não lança despesas", () => S().addExpense({ date: "2026-03-05"
 console.log("9 Matriz de permissões e projecção por perfil");
 const roles: Role[] = ["administrador", "gestor", "financeiro", "morador", "porteiro", "assistente"];
 const who = (p: Parameters<typeof can>[1]) => roles.filter((r) => can(r, p)).join(",");
-ok("detalhe salarial: Administrador, Gestor e assistente", who("payroll.view") === "administrador,gestor,assistente");
+ok("detalhe salarial: Administrador, Gestor, assistente e Gestor Financeiro (consulta)", who("payroll.view") === "administrador,gestor,financeiro,assistente");
+ok("fichas de trabalhadores: consulta também pelo Gestor Financeiro", who("staff.view") === "administrador,gestor,financeiro,assistente");
+ok("criar/alterar trabalhadores e folhas: sem o Gestor Financeiro", !who("staff.manage").includes("financeiro") && !who("payroll.manage").includes("financeiro") && !who("payroll.validate").includes("financeiro"));
 ok("validar folhas: Administrador e Gestor", who("payroll.validate") === "administrador,gestor");
 ok("lançar despesas: Financeiro, Gestor e assistente", who("expenses.record") === "gestor,financeiro,assistente");
 ok("aprovar/pagar continua Financeiro e Gestor", who("expenses.manage") === "gestor,financeiro");

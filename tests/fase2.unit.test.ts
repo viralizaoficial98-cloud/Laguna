@@ -74,6 +74,8 @@ setDefaultSessionProvider(() => current);
 const store = createStore<DemoData & DemoActions>()((set, get) => ({ ...initialAll(), ...createActions(set as unknown as DomainSet, get) }));
 const S = () => store.getState();
 current = { userId: "u_fin", name: "Gestor Financeiro (teste)", email: "f@teste.ao", role: "financeiro", title: "x", startedAt: "" };
+throws("Gestor Financeiro não regista pagamentos presenciais (payments.register)", () => S().registerPayment({ quotaId: S().quotas[0].id, apartmentId: S().quotas[0].apartmentId, amount: 1000, method: "numerario", paidAt: todayISO(), validate: false }), "payments.register");
+current = { userId: "u_ges", name: "Gestor (teste)", email: "g@teste.ao", role: "gestor", title: "x", startedAt: "" };
 const openQ = S().quotas.find((q) => q.status !== "pago" && q.amount - q.paidAmount > 0 && !S().payments.some((p) => p.quotaId === q.id && p.status === "em_analise"))!;
 const otherApt = S().apartments.find((a) => a.id !== openQ.apartmentId)!;
 throws("quota de outra fracção recusada", () => S().registerPayment({ quotaId: openQ.id, apartmentId: otherApt.id, amount: 1000, method: "numerario", paidAt: todayISO(), validate: false }), "não pertence");

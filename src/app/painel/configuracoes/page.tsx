@@ -5,7 +5,7 @@ import { Bell, Building, Check, Minus, Palette, Settings2, ShieldCheck, UserPlus
 import { useState } from "react";
 import { toast } from "sonner";
 import { siteConfig } from "@/config/site";
-import { appNavigation } from "@/config/navigation";
+import { appNavigation, navForRole } from "@/config/navigation";
 import { ROLES, roleDescriptions, roleLabels } from "@/data/users";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
@@ -122,7 +122,7 @@ function Profiles() {
             <ShieldCheck className="h-5 w-5 text-gold-600" />
             <p className="mt-3 font-semibold text-navy-900">{roleLabels[r]}</p>
             <p className="mt-1 text-xs text-graphite-500">{roleDescriptions[r]}</p>
-            <p className="mt-3 text-xs font-medium text-navy-700">{items.filter((i) => i.roles.includes(r)).length} módulos</p>
+            <p className="mt-3 text-xs font-medium text-navy-700">{navForRole(r).flatMap((g) => g.items).length} módulos</p>
           </div>
         ))}
       </div>

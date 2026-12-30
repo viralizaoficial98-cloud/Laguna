@@ -3,8 +3,11 @@
  * pode consultar (matriz de permissões). Dados de outros moradores são omitidos ou anonimizados.
  */
 import type { DemoData } from "@/domain/engine";
+import { accountFor, type MoveOutAccountView } from "@/domain/engine";
+import { financeAggregates } from "@/domain/finance-summary";
 import type { MoveOut, Reservation, Session } from "@/types";
 import { can } from "@/config/permissions";
+import { formatQuarter, todayISO } from "@/lib/utils";
 
 const none = <T,>(): T[] => [];
 
@@ -28,6 +31,28 @@ function publicMoveOut(m: MoveOut): MoveOut {
     operational: { status: m.operational.status, checklist: m.operational.checklist },
     history: [],
   };
+}
+
+/** Páginas dos módulos Quotas, Pagamentos, Pagamento presencial, Comprovativos e Conta corrente. */
+const PAYMENT_MODULES = ["/painel/quotas", "/painel/pagamentos", "/painel/pagamento-presencial", "/painel/comprovativos", "/painel/conta-corrente"];
+
+/**
+ * Perfis com indicadores financeiros mas sem os módulos de quotas e pagamentos (Gestor Financeiro): nenhuma linha
+ * individual de quotas, pagamentos, comprovativos ou encargos. Recebem apenas os totais agrupados calculados aqui
+ * (`financeSummary`, para o Dashboard, Receitas e Relatórios) e, na desocupação, a conta corrente de cada processo
+ * (`moveOutAccounts`, consulta financeira do processo).
+ */
+function aggregatedFinance(d: DemoData): Pick<DemoData, "quotas" | "payments" | "charges" | "financeSummary" | "moveOutAccounts"> {
+  const blockCodes = Array.from(new Set([...d.blocks.map((b) => b.code), ...d.apartments.map((a) => a.block)]));
+  const moveOutAccounts: Record<string, MoveOutAccountView> = {};
+  for (const m of d.moveOuts) {
+    const acc = accountFor(d, m);
+    // linhas do extracto sem identificadores internos, referências de pagamento nem números de recibo
+    // (dados dos módulos Pagamentos/Comprovativos); mantêm data, origem, trimestre, valores e estado
+    const label = (l: (typeof acc.lines)[number]) => (l.origin !== "Pagamento" ? l.description : l.description.startsWith("Liquidação:") ? l.description : l.description.startsWith("Pagamento da reserva") ? "Pagamento da reserva" : l.period ? `Pagamento ${formatQuarter(l.period)}` : "Pagamento");
+    moveOutAccounts[m.id] = { ...acc, lines: acc.lines.map((l, i) => ({ ...l, id: `${m.id}_l${i}`, description: label(l) })), chargeList: d.charges.filter((c) => c.moveOutId === m.id || c.apartmentId === m.apartmentId) };
+  }
+  return { quotas: [], payments: [], charges: [], financeSummary: financeAggregates(d, todayISO(), blockCodes), moveOutAccounts };
 }
 
 export function projectFor(sess: Session, d: DemoData): DemoData {
@@ -89,8 +114,11 @@ export function projectFor(sess: Session, d: DemoData): DemoData {
   }
 
   if (sess.role === "gestor" || sess.role === "financeiro") {
+    // sem acesso aos módulos de quotas e pagamentos: só valores agregáveis e sem as notificações desses módulos
+    const restricted = !can(sess.role, "payments.review") && !can(sess.role, "quotas.manage") && !can(sess.role, "accounts.view");
     return {
       ...base,
+      ...(restricted ? { ...aggregatedFinance(d), notifications: base.notifications.filter((n) => !PAYMENT_MODULES.some((m) => n.href === m || n.href?.startsWith(m + "?") || n.href?.startsWith(m + "/"))) } : {}),
       expenses: can(sess.role, "expenses.view") ? d.expenses : none(),
       expenseClasses: can(sess.role, "expenses.view") ? d.expenseClasses : none(),
       visits: can(sess.role, "visits.view_all") ? d.visits : none(),
