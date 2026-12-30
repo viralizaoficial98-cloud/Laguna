@@ -44,7 +44,7 @@ export function fileSrc(f?: { dataUrl?: string; fileId?: string } | null) {
   return f.dataUrl ?? (f.fileId ? `/api/files/${f.fileId}` : undefined);
 }
 
-/** Pedido JSON à API; lança Error com a mensagem do servidor em caso de recusa. */
+/** Pedido JSON à API; lança Error com a mensagem do servidor em caso de recusa (com `status` e `data` da resposta). */
 export async function apiJson<T>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const { json, ...rest } = init ?? {};
   const res = await fetch(url, {
@@ -54,7 +54,7 @@ export async function apiJson<T>(url: string, init?: RequestInit & { json?: unkn
     body: json !== undefined ? JSON.stringify(json) : rest.body,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? `Erro ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error((data as { error?: string }).error ?? `Erro ${res.status}`), { status: res.status, data });
   return data as T;
 }
 
