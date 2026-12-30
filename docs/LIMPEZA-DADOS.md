@@ -116,6 +116,9 @@ Não há tabelas partilhadas entre o site público e a operação:
 
 ## 3. Decisões pendentes (casos ambíguos)
 
+Decididas em `docs/LIMPEZA-DADOS-EXECUCAO.md`: limpar comunicacao, fornecedores, orcamento, trabalhadores e
+elevadores; preservar a auditoria.
+
 | Grupo (`--clear=`) | Tabelas | Proposta | Porquê é ambíguo |
 | --- | --- | --- | --- |
 | `comunicacao` | circulars, notices, documents | **preservar** | Circulares, avisos internos e documentos (regulamento, actas) são do condomínio e não de cada fracção. Algumas circulares podem estar assinadas por contas preservadas ou pela conta removida. |
