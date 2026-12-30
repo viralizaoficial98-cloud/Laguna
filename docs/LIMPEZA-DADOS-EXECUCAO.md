@@ -156,7 +156,7 @@ APP=/home/laguna/laguna-novo; WT=/home/laguna/limpeza-688d9b2; COPIA=/home/lagun
    O resultado esperado é `688d9b214b7f…` e `c834bff3b46c6eb988ca1325c284f64f504d204284551dbf43da503b3c30756d`.
 2. Invólucro (fixado pelo commit indicado na resposta e conferido pelo sha256):
    ```bash
-   git -C "$APP" show <commit-do-plano>:scripts/limpeza-env.sh > /home/laguna/limpeza-env.sh && sha256sum /home/laguna/limpeza-env.sh   # esperado: 80e5bfef0763a8883e2fa0aed1a786c0fe413feaa4b1414fb2bc229d7cae05c3
+   git -C "$APP" show c26d0965c50d707bf6acff7d1833b486a6aa1d14:scripts/limpeza-env.sh > /home/laguna/limpeza-env.sh && sha256sum /home/laguna/limpeza-env.sh   # esperado: 80e5bfef0763a8883e2fa0aed1a786c0fe413feaa4b1414fb2bc229d7cae05c3
    ```
 3. Configuração que o processo usa (mostra só os **nomes**, sem valores):
    ```bash
