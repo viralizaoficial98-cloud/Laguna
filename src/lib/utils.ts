@@ -135,6 +135,17 @@ export function includesText(haystack: (string | undefined | null)[], needle: st
   return haystack.some((h) => h && slugify(h).replace(/-/g, " ").includes(n));
 }
 
+/**
+ * Pesquisa em texto livre que também aceita números escritos de outra forma: «923 000 111», «+244923000111»
+ * e «923000111» encontram o mesmo contacto; «01 101» e «01-101» encontram a mesma fracção.
+ */
+export function matchesSearch(haystack: (string | undefined | null)[], needle: string) {
+  if (includesText(haystack, needle)) return true;
+  const digits = needle.replace(/\D/g, "");
+  if (digits.length < 3 || /[a-z]/i.test(needle)) return false;
+  return haystack.some((h) => h && h.replace(/\D/g, "").includes(digits));
+}
+
 /** Gera e descarrega um ficheiro CSV no browser (separador ";" para Excel PT). */
 export function downloadCsv(filename: string, rows: (string | number)[][]) {
   const csv = rows

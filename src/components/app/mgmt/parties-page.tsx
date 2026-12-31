@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { useApi } from "@/hooks/use-api";
 import { apiJson } from "@/lib/api-client";
 import { useDemoStore } from "@/store/demo-store";
-import { downloadCsv, includesText } from "@/lib/utils";
+import { downloadCsv, matchesSearch } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -38,7 +38,7 @@ export function PartiesPage({ mode }: { mode: "proprietarios" | "inquilinos" }) 
   const [edit, setEdit] = useState<PartyRow | null>(null);
   const [merge, setMerge] = useState<{ keep: string; drop: string; keepName: string; dropName: string } | null>(null);
   const rows = useMemo(
-    () => (data?.parties ?? []).filter((p) => !p.archived && (mode === "proprietarios" ? p.owns.length : p.rents.length) && includesText([p.name, p.nif, p.email, p.phone, ...p.owns.map((o) => o.label), ...p.rents.map((o) => o.label)], q)),
+    () => (data?.parties ?? []).filter((p) => !p.archived && (mode === "proprietarios" ? p.owns.length : p.rents.length) && matchesSearch([p.name, p.nif, p.email, p.phone, p.phone2, ...p.owns.map((o) => o.label), ...p.rents.map((o) => o.label)], q)),
     [data, mode, q],
   );
   const occupants = residents.filter((r) => r.status === "activo" && r.apartmentId);

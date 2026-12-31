@@ -84,17 +84,63 @@ export async function assignHolderTx(tx: Tx, sess: { name: string; role: Session
   return { status: slot ? ("substituido" as const) : ("criado" as const), holderId: holder.id };
 }
 
-export async function assignHolder(sess: Session, a: { apartmentId: string; role: HolderRole; partyId?: string; party?: PartyInput; from?: string | null; notes?: string | null }) {
+/** Cria um registo de titular sem procurar por nome (homónimos são pessoas distintas até prova em contrário). */
+async function createPartyTx(tx: Tx, sess: Session, input: PartyInput, extra: { residentId?: string | null; source?: unknown } = {}) {
+  const data = cleanParty(input) as PartyInput;
+  const party = await tx.party.create({
+    data: { id: mid("pty"), name: data.name, normalizedName: normalizeName(data.name), kind: data.kind ?? null, nif: data.nif ?? null, email: data.email ?? null, phone: data.phone ?? null, phone2: data.phone2 ?? null, address: data.address ?? null, notes: data.notes ?? null, residentId: extra.residentId ?? null, source: extra.source ? JSON.stringify(extra.source) : null, createdBy: sess.name },
+  });
+  await auditLog(tx, sess, "Titular registado", "party", party.id, `${party.name}${extra.residentId ? " · a partir do cadastro de morador" : ""}`);
+  return party;
+}
+
+/**
+ * Registo de titular ligado a um morador (pelo identificador do morador, nunca pelo nome).
+ * Reutiliza o registo existente; se não houver, cria-o com os dados do cadastro do morador.
+ */
+export async function partyForResidentTx(tx: Tx, sess: Session, residentId: string) {
+  const resident = await tx.resident.findUnique({ where: { id: residentId } });
+  if (!resident) throw new ActionError("Morador inexistente.", 404);
+  const linked = await tx.party.findFirst({ where: { residentId, archived: false }, orderBy: { createdAt: "asc" } });
+  if (linked) return { party: linked, created: false };
+  const phone = cleanText(resident.phone);
+  const doc = cleanText(resident.documentId);
+  const party = await createPartyTx(
+    tx,
+    sess,
+    { name: resident.name, kind: "pessoa", email: cleanText(resident.email) || null, phone: /\d{6,}/.test(phone.replace(/\D/g, "")) ? phone : null, notes: doc ? `Documento de identificação (cadastro de morador): ${doc}` : null },
+    { residentId, source: { resident: residentId } },
+  );
+  return { party, created: true };
+}
+
+export async function assignHolder(sess: Session, a: { apartmentId: string; role: HolderRole; partyId?: string; residentId?: string; party?: PartyInput; confirmHomonym?: boolean; from?: string | null; notes?: string | null }) {
   requirePerm(sess, "holders.manage");
   return withWrite(async (tx) => {
     let partyId = a.partyId;
-    if (!partyId) {
-      if (!a.party) throw new ActionError("Indique a pessoa ou entidade.", 400);
-      const r = await findOrCreateParty(tx, a.party, sess.name);
+    let createdParty = false;
+    if (a.residentId) {
+      // morador escolhido pelo gestor: reutiliza ou cria o titular ligado a esse morador, na mesma transacção
+      const r = await partyForResidentTx(tx, sess, a.residentId);
       partyId = r.party.id;
-      if (r.created) await auditLog(tx, sess, "Titular registado", "party", partyId, r.party.name);
+      createdParty = r.created;
+    } else if (partyId) {
+      const p = await tx.party.findUnique({ where: { id: partyId } });
+      if (!p || p.archived) throw new ActionError("Registo de titular inexistente ou arquivado.", 404);
+    } else {
+      if (!a.party) throw new ActionError("Indique a pessoa ou entidade.", 400);
+      const data = cleanParty(a.party) as PartyInput;
+      const homonyms = await tx.party.findMany({ where: { normalizedName: normalizeName(data.name), archived: false }, orderBy: { createdAt: "asc" } });
+      if (homonyms.length && !a.confirmHomonym)
+        throw new ActionError(`Já existe um registo com o nome «${homonyms[0].name}». Confirme se é a mesma pessoa ou entidade.`, 409, {
+          code: "homonimo",
+          parties: homonyms.map((p) => ({ id: p.id, name: p.name, nif: p.nif, email: p.email, phone: p.phone })),
+        });
+      partyId = (await createPartyTx(tx, sess, data)).id;
+      createdParty = true;
     }
-    return assignHolderTx(tx, sess, { apartmentId: a.apartmentId, role: a.role, partyId, from: a.from, notes: a.notes });
+    const r = await assignHolderTx(tx, sess, { apartmentId: a.apartmentId, role: a.role, partyId, from: a.from, notes: a.notes });
+    return { ...r, partyId, createdParty };
   });
 }
 
@@ -151,7 +197,9 @@ export async function mergeParties(sess: Session, keepId: string, mergeId: strin
     const [keep, drop] = await Promise.all([tx.party.findUnique({ where: { id: keepId } }), tx.party.findUnique({ where: { id: mergeId } })]);
     if (!keep || !drop) throw new ActionError("Registo inexistente.", 404);
     const n = await tx.fractionHolder.updateMany({ where: { partyId: mergeId }, data: { partyId: keepId } });
-    await tx.party.update({ where: { id: mergeId }, data: { archived: true, notes: `${drop.notes ? `${drop.notes}\n` : ""}Fundido em ${keep.name} (${keep.id}) por ${sess.name}.` } });
+    // o vínculo ao morador acompanha o registo mantido (evita recriar o titular ao associar o morador)
+    if (!keep.residentId && drop.residentId) await tx.party.update({ where: { id: keepId }, data: { residentId: drop.residentId } });
+    await tx.party.update({ where: { id: mergeId }, data: { archived: true, residentId: null, notes: `${drop.notes ? `${drop.notes}\n` : ""}Fundido em ${keep.name} (${keep.id}) por ${sess.name}.` } });
     const owned = await tx.fractionHolder.findMany({ where: { partyId: keepId, role: "proprietario", active: true } });
     for (const h of owned) await tx.apartment.update({ where: { id: h.apartmentId }, data: { ownerName: keep.name } });
     await auditLog(tx, sess, "Titulares fundidos", "party", keepId, `${drop.name} → ${keep.name} · ${n.count} titularidade(s)`);
@@ -177,6 +225,48 @@ export async function listParties(sess: Session) {
   const duplicates: { a: string; b: string; aName: string; bName: string }[] = [];
   for (let i = 0; i < active.length; i++) for (let j = i + 1; j < active.length; j++) if (similarNames(active[i].name, active[j].name)) duplicates.push({ a: active[i].id, b: active[j].id, aName: active[i].name, bName: active[j].name });
   return { parties: list, possibleDuplicates: duplicates };
+}
+
+/**
+ * Candidatos para «Registo existente»: titulares activos (não arquivados) e moradores que ainda não têm
+ * registo de titular. Um morador já ligado a um titular aparece só uma vez (no titular).
+ */
+export async function listHolderCandidates(sess: Session) {
+  requirePerm(sess, "holders.manage");
+  const [parties, residents, holders, apts] = await Promise.all([
+    prisma.party.findMany({ where: { archived: false }, orderBy: { name: "asc" } }),
+    prisma.resident.findMany({ orderBy: { name: "asc" } }),
+    prisma.fractionHolder.findMany({ where: { active: true }, select: { partyId: true, role: true, apartmentId: true } }),
+    prisma.apartment.findMany({ select: { id: true, block: true, number: true } }),
+  ]);
+  const code = (id: string | null) => {
+    const a = apts.find((x) => x.id === id);
+    return a ? `${a.block}-${a.number}` : null;
+  };
+  const resOf = new Map(residents.map((r) => [r.id, r]));
+  const residence = (r: (typeof residents)[number] | undefined) => (r ? { fraction: code(r.apartmentId), type: r.type, status: r.status, document: r.documentId || null } : null);
+  const linked = new Set(parties.map((p) => p.residentId).filter(Boolean) as string[]);
+  const held = (partyId: string, role: HolderRole) => holders.filter((h) => h.partyId === partyId && h.role === role).map((h) => code(h.apartmentId) ?? h.apartmentId);
+  const candidates = [
+    ...parties.map((p) => ({
+      ref: `pty:${p.id}`,
+      kind: "titular" as const,
+      id: p.id,
+      name: p.name,
+      nif: p.nif,
+      email: p.email,
+      phone: p.phone,
+      residentId: p.residentId,
+      residence: residence(p.residentId ? resOf.get(p.residentId) : undefined),
+      owns: held(p.id, "proprietario"),
+      rents: held(p.id, "inquilino"),
+      since: p.createdAt.toISOString().slice(0, 10),
+    })),
+    ...residents
+      .filter((r) => !linked.has(r.id))
+      .map((r) => ({ ref: `res:${r.id}`, kind: "morador" as const, id: r.id, name: r.name, nif: null, email: r.email || null, phone: r.phone || null, residentId: r.id, residence: residence(r), owns: [] as string[], rents: [] as string[], since: isoDate(r.since) })),
+  ].sort((x, y) => x.name.localeCompare(y.name, "pt"));
+  return { candidates };
 }
 
 /** Lista de fracções com titulares, ocupante e situação financeira (para tabelas e pesquisa). */
